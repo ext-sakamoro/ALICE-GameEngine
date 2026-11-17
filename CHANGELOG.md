@@ -4,7 +4,7 @@
 
 ### 追加
 
-- `field2d`: 値の場 `Field` (格子に `peak (1 - r²/R²)²` の塊を足す `splat`、bytes への量子化) と、描画と同じ規則の `sample` (線形補間) と `coverage` (level で半分、幅 soft の傾斜) 塊 1 つは半径 `R sqrt(1 - sqrt(level / peak))` の内側が塗られ、2 つは間の和が level に届くと繋がる 試験は閉形式の円の面積と重心、繋がる距離の両側
+- `field2d`: 値の場 `Field` (格子に `peak (1 - r²/R²)²` の塊を足す `splat`、行列で運ばれた楕円の塊 `splat_affine`、bytes への量子化) と、描画と同じ規則の `sample` (線形補間) と `coverage` (level で半分、幅 soft の傾斜) 塊 1 つは半径 `R sqrt(1 - sqrt(level / peak))` の内側が塗られ、2 つは間の和が level に届くと繋がる 試験は閉形式の円の面積と重心、繋がる距離の両側
 - `Renderer2D::field` / `field_update` / `field_draw`: 値の場を 1 つの塗りの形として描く (R8 の texture、線形補間、`field2d::coverage` と同じ式の shader) `tests/wasm2d.rs` が実ブラウザで描いた円の面積と重心を閉形式と比べる
 
 ### Changed

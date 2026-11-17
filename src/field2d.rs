@@ -48,24 +48,46 @@ impl Field {
 
     /// Adds a blob at `at`: `peak * (1 - r²/R²)²` at the texel centres within `radius`.
     pub fn splat(&mut self, at: [f32; 2], radius: f32, peak: f32) {
-        if !(radius > 0.0) {
+        self.splat_affine(at, [[radius, 0.0], [0.0, radius]], peak);
+    }
+
+    /// Adds a blob shaped by `m`: the image of the unit disc under `d = m q`, with
+    /// `peak * (1 - |q|²)²` at the texel centres inside it. So `m = [[R, 0], [0, R]]` is
+    /// [`Self::splat`], and `m = F * R` is a round blob carried by the deformation `F`: an
+    /// ellipse of area `|det m| pi`. A singular or non-finite `m` adds nothing.
+    pub fn splat_affine(&mut self, at: [f32; 2], m: [[f32; 2]; 2], peak: f32) {
+        let det = m[0][0] * m[1][1] - m[0][1] * m[1][0];
+        if !(det.abs() > 0.0 && det.is_finite()) {
             return;
         }
-        // the texel centres within the radius, by axis
-        let span = |c: f32, o: f32, n: usize| {
-            let lo = ((c - radius - o) / self.texel - 0.5).ceil().max(0.0);
-            let hi = ((c + radius - o) / self.texel - 0.5).floor();
-            if hi < lo {
+        // q = m⁻¹ d
+        let inv = [
+            [m[1][1] / det, -m[0][1] / det],
+            [-m[1][0] / det, m[0][0] / det],
+        ];
+        // the ellipse's half extent on each axis: the length of that row of m
+        let reach = [
+            (m[0][0] * m[0][0] + m[0][1] * m[0][1]).sqrt(),
+            (m[1][0] * m[1][0] + m[1][1] * m[1][1]).sqrt(),
+        ];
+        // the texel centres within the reach, by axis
+        let span = |c: f32, r: f32, o: f32, n: usize| {
+            let lo = ((c - r - o) / self.texel - 0.5).ceil().max(0.0);
+            let hi = ((c + r - o) / self.texel - 0.5).floor();
+            if !(hi >= lo) {
                 return 0..0;
             }
             (lo as usize)..((hi as usize).saturating_add(1)).min(n)
         };
-        let rr = radius * radius;
-        for j in span(at[1], self.origin[1], self.h) {
+        for j in span(at[1], reach[1], self.origin[1], self.h) {
             let dy = self.origin[1] + (j as f32 + 0.5) * self.texel - at[1];
-            for i in span(at[0], self.origin[0], self.w) {
+            for i in span(at[0], reach[0], self.origin[0], self.w) {
                 let dx = self.origin[0] + (i as f32 + 0.5) * self.texel - at[0];
-                let s = 1.0 - (dx * dx + dy * dy) / rr;
+                let q = [
+                    inv[0][0] * dx + inv[0][1] * dy,
+                    inv[1][0] * dx + inv[1][1] * dy,
+                ];
+                let s = 1.0 - (q[0] * q[0] + q[1] * q[1]);
                 if s > 0.0 {
                     self.values[j * self.w + i] += peak * s * s;
                 }
@@ -172,6 +194,68 @@ mod tests {
                 "centre {centre:?} of {at:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_carried_blob_is_the_ellipse_of_its_matrix() {
+        // a round blob of radius 14 stretched 1.8 along a line turned 30° and squeezed 1/1.8
+        // across it: m = Rot diag(25.2, 14/1.8) Rotᵀ, det m = 196
+        let (c, sn) = (0.75f32.sqrt(), 0.5f32);
+        let (a, b) = (25.2f32, 14.0 / 1.8);
+        let m = [
+            [a * c * c + b * sn * sn, (a - b) * c * sn],
+            [(a - b) * c * sn, a * sn * sn + b * c * c],
+        ];
+        let mut field = Field::new(N, N, [0.0, 0.0], 1.0).unwrap();
+        let at = [32.0, 32.0];
+        field.splat_affine(at, m, 1.0);
+        // covered where (1 - |q|²)² >= level: |q|² <= 1 - sqrt(level) = 0.4, an ellipse of
+        // semi-axes a sqrt(0.4) and b sqrt(0.4): area pi a b 0.4. The rim moves by the value's
+        // error over the slope, each at its worst (second derivative at most 8/b² across the
+        // short axis, slope 4 sqrt(0.4) 0.6 / a along the long one), plus the points' half
+        // diagonal
+        let exact = core::f32::consts::PI * a * b * 0.4;
+        let sub = 4;
+        let value = 2.0 * (1.0 / 8.0) * (8.0 / (b * b)) + 0.5 / 255.0;
+        let slope = 4.0 * 0.4f32.sqrt() * 0.6 / a;
+        let rim = value / slope + 0.5 * core::f32::consts::SQRT_2 / sub as f32 + 0.01;
+        // the perimeter is under 2 pi times the long semi-axis
+        let bound = 2.0 * core::f32::consts::PI * a * 0.4f32.sqrt() * rim;
+        let (area, centre) = covered(&field, sub);
+        assert!(
+            (area - exact).abs() <= bound,
+            "area {area}, exact {exact}, bound {bound}"
+        );
+        assert!(bound < 0.5 * exact);
+        for k in 0..2 {
+            assert!((centre[k] - at[k]).abs() <= rim, "centre {centre:?}");
+        }
+        // along the long axis it reaches a sqrt(0.4) = 15.9, across it b sqrt(0.4) = 4.9
+        let bytes = field.bytes();
+        let cover = |d: f32, along: bool| {
+            let dir = if along { [c, sn] } else { [-sn, c] };
+            let (u, v) = (
+                (at[0] + d * dir[0]) / N as f32,
+                (at[1] + d * dir[1]) / N as f32,
+            );
+            coverage(sample(&bytes, N, N, u, v), LEVEL, SOFT)
+        };
+        assert!((cover(13.0, true) - 1.0).abs() < f32::EPSILON);
+        assert!(cover(19.0, true) < f32::EPSILON);
+        assert!((cover(3.0, false) - 1.0).abs() < f32::EPSILON);
+        assert!(cover(7.0, false) < f32::EPSILON);
+        // the round blob is the same call
+        let mut round = Field::new(N, N, [0.0, 0.0], 1.0).unwrap();
+        round.splat(at, R, 0.7);
+        let mut same = Field::new(N, N, [0.0, 0.0], 1.0).unwrap();
+        same.splat_affine(at, [[R, 0.0], [0.0, R]], 0.7);
+        assert_eq!(round, same);
+        // no area, or not a number: nothing
+        let mut none = Field::new(N, N, [0.0, 0.0], 1.0).unwrap();
+        none.splat_affine(at, [[3.0, 6.0], [1.0, 2.0]], 1.0);
+        none.splat_affine(at, [[f32::NAN, 0.0], [0.0, 1.0]], 1.0);
+        none.splat_affine(at, [[f32::INFINITY, 0.0], [0.0, 1.0]], 1.0);
+        assert!(none.bytes().iter().all(|v| *v == 0));
     }
 
     #[test]
