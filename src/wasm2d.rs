@@ -1,5 +1,6 @@
-//! Browser entry for 2D: WebGL2 sprite drawing and frame-row playback.
-//! Quads are drawn in call order with nearest sampling.
+//! Browser entry for 2D: WebGL2 sprite drawing, scalar fields drawn as one filled shape, and
+//! frame-row playback. Quads are drawn in call order; sprites with nearest sampling, fields
+//! with linear sampling and the coverage rule of [`crate::field2d`].
 
 #![deny(clippy::all, clippy::pedantic, clippy::nursery)]
 // The deny above resets the crate's choices for these, so they are restated.
@@ -21,6 +22,10 @@ const VS: &str = "#version 300 es
 in vec2 p;in vec2 u;in vec4 c;out vec2 vu;out vec4 vc;uniform vec2 s;void main(){vu=u;vc=c;gl_Position=vec4(p.x/s.x*2.-1.,1.-p.y/s.y*2.,0,1);}";
 const FS: &str = "#version 300 es
 precision mediump float;in vec2 vu;in vec4 vc;uniform sampler2D t;out vec4 o;void main(){vec4 x=texture(t,vu)*vc;if(x.a<.01)discard;o=x;}";
+// A field: the texture's red is the value, the quad's colour is the fill, and coverage is
+// `field2d::coverage` (half at the level `l`, a ramp `w` wide).
+const FS_FIELD: &str = "#version 300 es
+precision mediump float;in vec2 vu;in vec4 vc;uniform sampler2D t;uniform float l;uniform float w;out vec4 o;void main(){float a=vc.a*clamp((texture(t,vu).r-l)/w+.5,0.,1.);if(a<.004)discard;o=vec4(vc.rgb,a);}";
 const STRIDE: i32 = 32;
 
 fn shader(g: &Gl, kind: u32, src: &str) -> Result<WebGlShader, JsError> {
@@ -41,6 +46,7 @@ fn shader(g: &Gl, kind: u32, src: &str) -> Result<WebGlShader, JsError> {
 pub struct Renderer2D {
     g: Gl,
     program: WebGlProgram,
+    field_program: WebGlProgram,
     vbo: WebGlBuffer,
     textures: Vec<WebGlTexture>,
     verts: Vec<f32>,
@@ -83,6 +89,12 @@ impl Renderer2D {
             .create_buffer()
             .ok_or_else(|| JsError::new("create_buffer"))?;
         g.bind_buffer(Gl::ARRAY_BUFFER, Some(&vbo));
+        // the field program reads the same buffer: its attributes take the same places
+        let field_program = g
+            .create_program()
+            .ok_or_else(|| JsError::new("create_program"))?;
+        g.attach_shader(&field_program, &shader(&g, Gl::VERTEX_SHADER, VS)?);
+        g.attach_shader(&field_program, &shader(&g, Gl::FRAGMENT_SHADER, FS_FIELD)?);
         for (name, size, off) in [("p", 2, 0), ("u", 2, 8), ("c", 4, 16)] {
             let l = g.get_attrib_location(&program, name);
             if l < 0 {
@@ -90,12 +102,30 @@ impl Renderer2D {
             }
             g.enable_vertex_attrib_array(l as u32);
             g.vertex_attrib_pointer_with_i32(l as u32, size, Gl::FLOAT, false, STRIDE, off);
+            g.bind_attrib_location(&field_program, l as u32, name);
         }
+        g.link_program(&field_program);
+        if g.get_program_parameter(&field_program, Gl::LINK_STATUS)
+            .as_bool()
+            != Some(true)
+        {
+            return Err(JsError::new(
+                &g.get_program_info_log(&field_program).unwrap_or_default(),
+            ));
+        }
+        g.use_program(Some(&field_program));
+        g.uniform2f(
+            g.get_uniform_location(&field_program, "s").as_ref(),
+            canvas.width() as f32,
+            canvas.height() as f32,
+        );
+        g.use_program(Some(&program));
         g.enable(Gl::BLEND);
         g.blend_func(Gl::SRC_ALPHA, Gl::ONE_MINUS_SRC_ALPHA);
         let mut r = Self {
             g,
             program,
+            field_program,
             vbo,
             textures: Vec::new(),
             verts: Vec::new(),
@@ -166,6 +196,129 @@ impl Renderer2D {
         self.textures.push(t);
         self.bound = u32::MAX;
         Ok(self.textures.len() as u32 - 1)
+    }
+
+    fn upload_field(&self, t: &WebGlTexture, w: u32, h: u32, values: &[u8]) -> Result<(), JsError> {
+        if w == 0 || h == 0 || values.len() as u64 != u64::from(w) * u64::from(h) {
+            return Err(JsError::new(&crate::texture_ids::field_size_message(
+                w,
+                h,
+                values.len(),
+            )));
+        }
+        let g = &self.g;
+        g.bind_texture(Gl::TEXTURE_2D, Some(t));
+        // one byte a texel: rows are not padded to four bytes
+        g.pixel_storei(Gl::UNPACK_ALIGNMENT, 1);
+        let sent = g.tex_image_2d_with_i32_and_i32_and_i32_and_format_and_type_and_opt_u8_array(
+            Gl::TEXTURE_2D,
+            0,
+            Gl::R8.cast_signed(),
+            w.cast_signed(),
+            h.cast_signed(),
+            0,
+            Gl::RED,
+            Gl::UNSIGNED_BYTE,
+            Some(values),
+        );
+        g.pixel_storei(Gl::UNPACK_ALIGNMENT, 4);
+        sent.map_err(|_| JsError::new("texImage2D"))?;
+        for (k, v) in [
+            (Gl::TEXTURE_MIN_FILTER, Gl::LINEAR),
+            (Gl::TEXTURE_MAG_FILTER, Gl::LINEAR),
+            (Gl::TEXTURE_WRAP_S, Gl::CLAMP_TO_EDGE),
+            (Gl::TEXTURE_WRAP_T, Gl::CLAMP_TO_EDGE),
+        ] {
+            g.tex_parameteri(Gl::TEXTURE_2D, k, v.cast_signed());
+        }
+        Ok(())
+    }
+
+    /// Uploads a field of `w` by `h` values (row 0 first, the lowest row of the drawn quad;
+    /// see [`crate::field2d::Field::bytes`]) and returns its id for [`Self::field_draw`].
+    ///
+    /// # Errors
+    /// Fails, holding nothing new, if `values` is not `w * h` long or the upload fails.
+    pub fn field(&mut self, w: u32, h: u32, values: &[u8]) -> Result<u32, JsError> {
+        self.flush();
+        let t = self
+            .g
+            .create_texture()
+            .ok_or_else(|| JsError::new("create_texture"))?;
+        self.bound = u32::MAX;
+        if let Err(e) = self.upload_field(&t, w, h, values) {
+            self.g.delete_texture(Some(&t));
+            return Err(e);
+        }
+        self.textures.push(t);
+        Ok(self.textures.len() as u32 - 1)
+    }
+
+    /// Replaces the values of field `id` (any size).
+    ///
+    /// # Errors
+    /// Fails, changing nothing, if `id` is not a loaded id or `values` is not `w * h` long.
+    pub fn field_update(&mut self, id: u32, w: u32, h: u32, values: &[u8]) -> Result<(), JsError> {
+        self.flush();
+        self.bound = u32::MAX;
+        let Some(t) = self
+            .textures
+            .get(id as usize)
+            .filter(|_| crate::texture_ids::is_loaded(id, self.textures.len()))
+        else {
+            return Err(JsError::new(&crate::texture_ids::unknown_texture_message(
+                id,
+                self.textures.len(),
+            )));
+        };
+        self.upload_field(t, w, h, values)
+    }
+
+    /// Draws field `id` over a rectangle as one shape of colour `r g b a`: a point is covered
+    /// by `clamp((value - level) / soft + 1/2, 0, 1)` with the value in `0..=1`, read with
+    /// linear sampling. Row 0 of the field is the rectangle's bottom.
+    ///
+    /// # Errors
+    /// Fails, drawing nothing, if `id` is not a loaded id or `soft` is not positive.
+    #[allow(clippy::too_many_arguments)]
+    pub fn field_draw(
+        &mut self,
+        id: u32,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        level: f32,
+        soft: f32,
+        r: f32,
+        g: f32,
+        b: f32,
+        a: f32,
+    ) -> Result<(), JsError> {
+        if !crate::texture_ids::is_loaded(id, self.textures.len()) {
+            return Err(JsError::new(&crate::texture_ids::unknown_texture_message(
+                id,
+                self.textures.len(),
+            )));
+        }
+        if !(soft > 0.0) {
+            return Err(JsError::new("field_draw: soft must be positive"));
+        }
+        self.select(id);
+        self.push(x, y, w, h, [0.0, 1.0, 1.0, 0.0], [r, g, b, a]);
+        let gl = &self.g;
+        gl.use_program(Some(&self.field_program));
+        gl.uniform1f(
+            gl.get_uniform_location(&self.field_program, "l").as_ref(),
+            level,
+        );
+        gl.uniform1f(
+            gl.get_uniform_location(&self.field_program, "w").as_ref(),
+            soft,
+        );
+        self.flush();
+        self.g.use_program(Some(&self.program));
+        Ok(())
     }
 
     /// Clears to an opaque colour.
@@ -262,6 +415,7 @@ impl Renderer2D {
         }
         self.g.delete_buffer(Some(&self.vbo));
         self.g.delete_program(Some(&self.program));
+        self.g.delete_program(Some(&self.field_program));
     }
 }
 

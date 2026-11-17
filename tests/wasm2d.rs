@@ -2,6 +2,7 @@
 //! compared cell by cell with what the art says each pixel must be.
 #![cfg(all(target_arch = "wasm32", feature = "wasm"))]
 
+use alice_game_engine::field2d::Field;
 use alice_game_engine::wasm2d::{Renderer2D, WasmSpriteAnimator as SpriteAnimator};
 use wasm_bindgen::{Clamped, JsCast};
 use wasm_bindgen_futures::JsFuture;
@@ -347,4 +348,124 @@ fn animator_refusals_reach_javascript() {
     assert!(a.play("missing").is_err());
     assert!(a.add_row("bad", vec![1, 2], vec![50], true).is_err());
     assert!(SpriteAnimator::new().seek_by_distance(0, 6, false).is_err());
+}
+
+const FIELD_N: u32 = 64;
+const BLOB_R: f32 = 20.0;
+const FIELD_LEVEL: f32 = 0.36;
+const FIELD_SOFT: f32 = 0.02;
+
+// The covered pixels (red over the blue clear) of a field drawn over the whole canvas: their
+// count and their centroid from the top-left.
+fn covered(c: &HtmlCanvasElement) -> (f32, [f32; 2]) {
+    let px = read(c);
+    let (mut n, mut sx, mut sy) = (0.0f32, 0.0f32, 0.0f32);
+    for y in 0..FIELD_N {
+        for x in 0..FIELD_N {
+            let [r, g, b] = px[(y * FIELD_N + x) as usize];
+            // the fill is pure red over pure blue: a pixel is one, the other, or a ramp between
+            assert_eq!(g, 0, "pixel {x},{y}");
+            assert!(i32::from(r) + i32::from(b) >= 250, "pixel {x},{y}: {r} {b}");
+            let cover = f32::from(r) / 255.0;
+            n += cover;
+            sx += cover * (x as f32 + 0.5);
+            sy += cover * (y as f32 + 0.5);
+        }
+    }
+    (n, [sx / n, sy / n])
+}
+
+#[wasm_bindgen_test]
+fn field_draws_a_blob_as_the_disc_inside_its_level_radius() {
+    let c = canvas(FIELD_N, FIELD_N);
+    let mut r = Renderer2D::new(&c)
+        .map_err(|_| "WebGL2 is required")
+        .unwrap();
+    r.clear(0.0, 0.0, 1.0);
+    // off centre both ways, so a mirrored or shifted draw cannot match: the field's y goes up,
+    // the canvas's down
+    let at = [26.0f32, 43.0];
+    let mut field = Field::new(FIELD_N as usize, FIELD_N as usize, [0.0, 0.0], 1.0).unwrap();
+    field.splat(at, BLOB_R, 1.0);
+    let id = r.field(FIELD_N, FIELD_N, &field.bytes()).unwrap();
+    assert_eq!(id, 1);
+    let n = FIELD_N as f32;
+    r.field_draw(
+        id,
+        0.0,
+        0.0,
+        n,
+        n,
+        FIELD_LEVEL,
+        FIELD_SOFT,
+        1.0,
+        0.0,
+        0.0,
+        1.0,
+    )
+    .unwrap();
+    r.flush();
+    // (1 - r²/R²)² = level at r = R sqrt(1 - sqrt(level)); the rim is off by the value's error
+    // (the linear filter's 2 (1/8)(8/R²) plus half a byte, with as much again for the
+    // shader's precision) over the slope 4 r/R² (1 - r²/R²), and by half a pixel's diagonal
+    let rim = BLOB_R * (1.0 - FIELD_LEVEL.sqrt()).sqrt();
+    let exact = core::f32::consts::PI * rim * rim;
+    let value = 2.0 * (2.0 / (BLOB_R * BLOB_R) + 0.5 / 255.0);
+    let slope = 4.0 * rim / (BLOB_R * BLOB_R) * (1.0 - rim * rim / (BLOB_R * BLOB_R));
+    let off = value / slope + 0.5 * core::f32::consts::SQRT_2;
+    let bound = 2.0 * core::f32::consts::PI * rim * off;
+    let (area, centre) = covered(&c);
+    assert!(
+        (area - exact).abs() <= bound,
+        "area {area}, exact {exact}, bound {bound}"
+    );
+    assert!(bound < 0.2 * exact);
+    let want = [at[0], n - at[1]];
+    for k in 0..2 {
+        assert!(
+            (centre[k] - want[k]).abs() <= off,
+            "centre {centre:?}, want {want:?}"
+        );
+    }
+}
+
+#[wasm_bindgen_test]
+fn field_update_replaces_the_values_and_refusals_draw_nothing() {
+    let c = canvas(FIELD_N, FIELD_N);
+    let mut r = Renderer2D::new(&c)
+        .map_err(|_| "WebGL2 is required")
+        .unwrap();
+    let n = FIELD_N as f32;
+    let cells = (FIELD_N * FIELD_N) as usize;
+    // a wrong length holds nothing: the next field still gets id 1
+    assert!(r.field(FIELD_N, FIELD_N, &vec![255; cells - 1]).is_err());
+    assert!(r.field(0, FIELD_N, &[]).is_err());
+    let id = r.field(FIELD_N, FIELD_N, &vec![255; cells]).unwrap();
+    assert_eq!(id, 1);
+    // an odd width: rows of one byte a texel are not padded
+    r.field_update(id, 3, 2, &[0, 0, 0, 0, 0, 0]).unwrap();
+    assert!(r.field_update(id, 3, 2, &[0; 5]).is_err());
+    assert!(r.field_update(0, 3, 2, &[0; 6]).is_err());
+    assert!(r.field_update(2, 3, 2, &[0; 6]).is_err());
+    r.clear(0.0, 0.0, 1.0);
+    r.field_draw(id, 0.0, 0.0, n, n, 0.5, 0.1, 1.0, 0.0, 0.0, 1.0)
+        .unwrap();
+    assert!(r
+        .field_draw(id, 0.0, 0.0, n, n, 0.5, 0.0, 1.0, 0.0, 0.0, 1.0)
+        .is_err());
+    assert!(r
+        .field_draw(2, 0.0, 0.0, n, n, 0.5, 0.1, 1.0, 0.0, 0.0, 1.0)
+        .is_err());
+    r.flush();
+    // all zero now: nothing is covered
+    assert!(read(&c).iter().all(|p| *p == CLEAR));
+    // all one: everything is, and a rectangle drawn after it is drawn by the sprite program
+    r.field_update(id, 1, 1, &[255]).unwrap();
+    r.field_draw(id, 0.0, 0.0, n, n, 0.5, 0.1, 1.0, 0.0, 0.0, 1.0)
+        .unwrap();
+    r.rect(0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 1.0);
+    r.flush();
+    let px = read(&c);
+    assert_eq!(px[0], UNDER);
+    assert!(px[1..].iter().all(|p| *p == [255, 0, 0]));
 }

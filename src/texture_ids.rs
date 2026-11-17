@@ -17,6 +17,15 @@ pub fn unknown_texture_message(tex: u32, held: usize) -> String {
     }
 }
 
+/// The error text for a field of `w` by `h` given `len` values.
+#[must_use]
+pub fn field_size_message(w: u32, h: u32, len: usize) -> String {
+    format!(
+        "field: {w} by {h} needs {} values, got {len}",
+        u64::from(w) * u64::from(h)
+    )
+}
+
 /// Whether `tex` names a texture loaded with `texture()` when the renderer holds `held`.
 #[must_use]
 pub const fn is_loaded(tex: u32, held: usize) -> bool {
@@ -26,6 +35,18 @@ pub const fn is_loaded(tex: u32, held: usize) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_field_of_the_wrong_size_is_named() {
+        assert_eq!(
+            field_size_message(3, 4, 11),
+            "field: 3 by 4 needs 12 values, got 11"
+        );
+        assert_eq!(
+            field_size_message(0, 4, 0),
+            "field: 0 by 4 needs 0 values, got 0"
+        );
+    }
 
     #[test]
     fn the_message_names_the_ids_that_exist() {
