@@ -1,6 +1,6 @@
 # ALICE-GameEngine
 
-**v0.6.0** — Hybrid mesh + SDF game engine in Rust. 44 modules,
+**v0.7.0** — Hybrid mesh + SDF game engine in Rust. 44 modules,
 **793 lib tests** (default) / **1,007** (full features), wgpu deferred
 renderer (Vulkan / Metal / DX12 / WebGPU), turn-based RPG runtime, 3D
 action combat, no-code event scripting, hierarchical pathfinding, HD-2D
@@ -13,10 +13,10 @@ post-process (naga-validated + offscreen draw verified on Mac Metal).
 ```toml
 # Cargo.toml
 [dependencies]
-alice-game-engine = "0.6"
+alice-game-engine = "0.7"
 
 # Or for the whole renderer + windowing + everything:
-alice-game-engine = { version = "0.6", features = ["full"] }
+alice-game-engine = { version = "0.7", features = ["full"] }
 ```
 
 The SDF law (primitive distances, smooth blends, marching cubes, dual

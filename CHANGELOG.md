@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-11-28
+
 ### 追加
 
 - feature `fixtures`: `vrm::fixture::TINY_VRM` (`scripts/vrm_fixture.py` が仕様から手で並べた小さな VRM 1.0 の bytes) を他の crate の試験に出す 試験 `tests/vrm_fixture_const.rs` が script をその場で走らせた出力 (`--stdout`) と bytes で比べ、VRM として読めることを確かめる CI と preflight で feature の試験と clippy を走らせる
@@ -19,6 +21,7 @@
 
 ### 破壊的変更
 
+- `bridge::TextProcessor::compress` は `Result<Vec<u8>, String>` を返す (以前は `Vec<u8>` で、圧縮できない時に実装が生の bytes などへ黙って置き換えるしかなく、`decompress` は自分が書いていない bytes を読んで別の error になった) 実装は失敗を `Err` で返し、呼ぶ側は `?` などで受ける
 - `wasm2d` `Renderer2D::sprite`: `texture()` が返していない id を受けると何も描かずに `JsError` を返す (前は最後に bind した texture で黙って描いていた) id 0 (内部の白の texture、`rect()` が使う) も受けない JS からは例外になる 戻り値は `Result<(), JsError>`
 - `vrm::VrmDocument::meta` は `vrm::Licence` (`Vrm1(VrmMeta)` / `Vrm0(vrm0::Vrm0Meta)`) になった 0.x の利用条件の項目は 1.0 の項目に移せないので、どちらも他方から作らず書かれたまま持つ 名前と最初の作者は `Licence::title` / `Licence::author` `VrmError::Vrm0` は無くなった (0.x は読む)
 - `vrm_render::ToonParams` の `threshold` を MToon の `shading_shift` と `shading_toony` に替えた (以前の `threshold: x` は `shading_shift: -x, shading_toony: 1.0` と同じ描画)

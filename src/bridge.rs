@@ -220,7 +220,11 @@ pub struct GlyphSdf {
 /// Trait for text processing (e.g. ALICE-Text compression/encoding).
 pub trait TextProcessor: Send + Sync {
     /// Compresses text.
-    fn compress(&self, input: &str) -> Vec<u8>;
+    ///
+    /// # Errors
+    /// Returns the processor's error when it cannot compress `input`; an implementation must not fall back to
+    /// another encoding (such as the raw bytes), since `decompress` would then read bytes it did not write.
+    fn compress(&self, input: &str) -> Result<Vec<u8>, String>;
     /// Decompresses text.
     ///
     /// # Errors
@@ -620,6 +624,28 @@ mod tests {
         fn eval(&self, p: Vec3) -> f32 {
             p.length() - 1.0
         }
+    }
+
+    /// Stores the text as is, and refuses any input with a NUL byte (a stand-in for a real compressor's failure).
+    struct NulRefusingText;
+    impl TextProcessor for NulRefusingText {
+        fn compress(&self, input: &str) -> Result<Vec<u8>, String> {
+            if input.contains('\0') {
+                return Err("NUL in input".into());
+            }
+            Ok(input.as_bytes().to_vec())
+        }
+        fn decompress(&self, data: &[u8]) -> Result<String, String> {
+            String::from_utf8(data.to_vec()).map_err(|e| e.to_string())
+        }
+    }
+
+    #[test]
+    fn text_processor_compress_error_reaches_the_caller_through_dyn() {
+        let p: &dyn TextProcessor = &NulRefusingText;
+        assert_eq!(p.compress("a\0b"), Err("NUL in input".to_string()));
+        let bytes = p.compress("hello").unwrap();
+        assert_eq!(p.decompress(&bytes).unwrap(), "hello");
     }
 
     #[test]

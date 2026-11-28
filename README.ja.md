@@ -1,6 +1,6 @@
 # ALICE-GameEngine
 
-**v0.6.0** — メッシュ + SDF ハイブリッドゲームエンジン (Rust 製)。44 モジュール、
+**v0.7.0** — メッシュ + SDF ハイブリッドゲームエンジン (Rust 製)。44 モジュール、
 **793 lib テスト** (default) / **1,007** (full features)、wgpu deferred renderer
 (Vulkan / Metal / DX12 / WebGPU)、ターン制 RPG ランタイム、3D アクション戦闘、
 ノーコードイベントスクリプト、階層 A* 経路探索、HD-2D 後処理 (naga 検証 +
@@ -13,10 +13,10 @@ Mac Metal で offscreen draw 確認済)。
 ```toml
 # Cargo.toml
 [dependencies]
-alice-game-engine = "0.6"
+alice-game-engine = "0.7"
 
 # レンダラ + ウィンドウ + 全部入りで使うなら:
-alice-game-engine = { version = "0.6", features = ["full"] }
+alice-game-engine = { version = "0.7", features = ["full"] }
 ```
 
 機能フラグでコンパイル対象を選択:
