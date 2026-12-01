@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Changed
+- CI: 公開文の検査 (`scripts/public_text.sh` / `.github/workflows/public-text.yml` / `scripts/test_public_text.py`) を ALICE-Audit の版にそろえ、検査器の pin を ALICE-Law a5824065 に上げた 枝の最初の push はその push が新しく公開する commit だけを読む
+
 ## [0.7.0] - 2026-11-28
 
 ### 追加
