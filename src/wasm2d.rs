@@ -1,6 +1,7 @@
-//! Browser entry for 2D: WebGL2 sprite drawing, scalar fields drawn as one filled shape, and
-//! frame-row playback. Quads are drawn in call order; sprites with nearest sampling, fields
-//! with linear sampling and the coverage rule of [`crate::field2d`].
+//! Browser entry for 2D: WebGL2 sprites, scalar fields and frame-row playback.
+//!
+//! Quads are drawn in call order; sprites with nearest sampling, fields (each drawn as one
+//! filled shape) with linear sampling and the coverage rule of [`crate::field2d`].
 
 #![deny(clippy::all, clippy::pedantic, clippy::nursery)]
 // The deny above resets the crate's choices for these, so they are restated.
@@ -301,7 +302,8 @@ impl Renderer2D {
                 self.textures.len(),
             )));
         }
-        if !(soft > 0.0) {
+        // a NaN is refused with the rest: it is not a width
+        if soft.is_nan() || soft <= 0.0 {
             return Err(JsError::new("field_draw: soft must be positive"));
         }
         self.select(id);
