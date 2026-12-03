@@ -8,6 +8,7 @@
 - `Renderer2D::field` / `field_update` / `field_draw`: 値の場を 1 つの塗りの形として描く (R8 の texture、線形補間、`field2d::coverage` と同じ式の shader) `tests/wasm2d.rs` が実ブラウザで描いた円の面積と重心を閉形式と比べる
 
 ### Changed
+- 依存: alice-physics の要求を `">=4, <6"` の範囲にする (lock は動かさない、build される版は変わらない) 4 と 5 の違いはこの crate が使わない型だけで、範囲にすると同じ git の取得元を使う他の crate と要求が食い違わない
 - CI: 公開文の検査 (`scripts/public_text.sh` / `.github/workflows/public-text.yml` / `scripts/test_public_text.py`) を ALICE-Audit の版にそろえ、検査器の pin を ALICE-Law a5824065 に上げた 枝の最初の push はその push が新しく公開する commit だけを読む
 
 ## [0.7.0] - 2026-11-28

@@ -47,7 +47,7 @@ alice-sdf = { git = "https://github.com/ext-sakamoro/ALICE-SDF", branch = "main"
 serde = { version = "1.0", features = ["derive"] }
 # Physics law source (optional, see the `physics` feature). Pinned by rev until a
 # release that contains the APIs used here is published.
-alice-physics = { git = "https://github.com/ext-sakamoro/ALICE-Physics", branch = "main", version = "4.0.0", default-features = false, features = ["std"], optional = true }
+alice-physics = { git = "https://github.com/ext-sakamoro/ALICE-Physics", branch = "main", version = ">=4, <6", default-features = false, features = ["std"], optional = true }
 serde_json = "1.0"
 log = "0.4"
 rayon = "1.10"
