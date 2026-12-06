@@ -92,6 +92,7 @@ pub mod hd2d_postfx;
 #[cfg(feature = "sdf")]
 pub mod heatmap;
 pub mod humanoid;
+pub mod humanoid_muscle;
 pub mod image_decode;
 pub mod imgui;
 pub mod import;
