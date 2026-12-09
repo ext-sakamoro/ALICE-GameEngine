@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Security
+- 依存: `winit` を default feature なしにし、`wayland-csd-adwaita` を `wayland-csd-adwaita-notitle` に替える Linux の Wayland で窓枠 (CSD) の題名の文字だけが描かれなくなり、`ab_glyph` / `ttf-parser` (RUSTSEC-2026-0192、保守終了) が依存から外れる 他の feature (`rwh_06` / `x11` / `wayland` / `wayland-dlopen`) は既定と同じ、lock は 4 package の削除だけ
 - serde_json を 1.0.157 へ (RUSTSEC-2026-0649 / 0650 / 0659、Cargo.lock、他の依存は動かしていない)
 - serde / serde_core / serde_derive を 1.0.229 から 1.0.230 へ (1.0.229 が取り下げられた、Cargo.lock、他の依存は動かしていない)
 
