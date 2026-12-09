@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Security
+- serde / serde_core / serde_derive を 1.0.229 から 1.0.230 へ (1.0.229 が取り下げられた、Cargo.lock、他の依存は動かしていない)
+
 ### 追加
 
 - `humanoid_muscle`: Unity Humanoid の muscle 値 (`.anim` の値) を人型の骨の回転に変える `muscle_rotations` と、骨の local 回転への `local_rotation` 角度は HumanTrait の既定の上下限に比例、twist の筋は自分の骨と子の骨に半分ずつ、骨ごとに swing (2 軸を 1 つの回転に) × twist × 中立の回転 軸と中立の回転は rest の骨の向きから作る枠で定数で、2 体で合わせた定数を別の 1 体で判定した (首・頭 ≤ 4.7°、肩 ≤ 2.4°、腕 ≤ 2.8°、脚 ≤ 3.0°、足 ≤ 0.9°) 背骨の列と手はこの枠で合わなかったので、その rig で測った軸を入力に取り、無ければ `MissingMeasuredAxis` で拒否する 指・足指は対象外で、値があれば `Uncovered` 試験 `tests/humanoid_muscle_oracle.rs` は Unity 6000.6.3f1 で測った Seed-san (VirtualCast, Inc.、VRM Public License 1.0) の全身 7 姿勢と骨の群ごとの許容で比べる (126 本、0 本は fail)
