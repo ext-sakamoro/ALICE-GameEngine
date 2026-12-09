@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Security
+- serde_json を 1.0.157 へ (RUSTSEC-2026-0649 / 0650 / 0659、Cargo.lock、他の依存は動かしていない)
 - serde / serde_core / serde_derive を 1.0.229 から 1.0.230 へ (1.0.229 が取り下げられた、Cargo.lock、他の依存は動かしていない)
 
 ### 追加
