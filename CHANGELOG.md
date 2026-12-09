@@ -6,6 +6,7 @@
 - 依存: `winit` を default feature なしにし、`wayland-csd-adwaita` を `wayland-csd-adwaita-notitle` に替える Linux の Wayland で窓枠 (CSD) の題名の文字だけが描かれなくなり、`ab_glyph` / `ttf-parser` (RUSTSEC-2026-0192、保守終了) が依存から外れる 他の feature (`rwh_06` / `x11` / `wayland` / `wayland-dlopen`) は既定と同じ、lock は 4 package の削除だけ
 - serde_json を 1.0.157 へ (RUSTSEC-2026-0649 / 0650 / 0659、Cargo.lock、他の依存は動かしていない)
 - serde / serde_core / serde_derive を 1.0.229 から 1.0.230 へ (1.0.229 が取り下げられた、Cargo.lock、他の依存は動かしていない)
+- `scripts/lock_audit.py` + `.github/workflows/lock-audit.yml`: 追跡している全 Cargo.lock を cargo audit で読み、脆弱性と unmaintained / unsound の通知で fail する (main / ci/ の push と週 1 回) 受け入れは `.cargo/audit.toml` に期限と理由を書いた行だけ: RUSTSEC-2024-0436 (paste 1.0.15、修正版なし、metal 経由) を 2027-03-09 まで
 
 ### 追加
 
