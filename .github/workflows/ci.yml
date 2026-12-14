@@ -13,7 +13,7 @@ jobs:
   wasm2d:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5.1.0
       - uses: dtolnay/rust-toolchain@stable
       # rust-toolchain.toml pins the channel and `targets:` above would go to another
       # toolchain, so the target is added to the pinned one.
@@ -35,7 +35,7 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5.1.0
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
@@ -71,7 +71,7 @@ jobs:
     name: physics feature (ALICE-Physics)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5.1.0
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
@@ -86,7 +86,7 @@ jobs:
     name: each feature builds on its own
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5.1.0
       - uses: dtolnay/rust-toolchain@stable
       # audio_output (cpal) links ALSA on Linux
       - name: Install ALSA headers
@@ -102,7 +102,7 @@ jobs:
     # wgpu 25 (the same commit is green on 24.04); qualify 26.04 before moving this lane
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5.1.0
       - uses: dtolnay/rust-toolchain@stable
       # lavapipe (Mesa's software Vulkan) is the adapter wgpu picks on a runner without a GPU;
       # the GPU tests request an adapter with expect(), so a missing one fails, never skips
@@ -125,7 +125,7 @@ jobs:
     name: mobile build smoke (iOS + Android cargo check)
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5.1.0
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-ios,aarch64-linux-android
@@ -143,7 +143,7 @@ jobs:
     name: actionlint (workflow YAML 検証)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5.1.0
       - name: Run actionlint
         uses: reviewdog/action-actionlint@v1
         with:
