@@ -78,12 +78,18 @@ pub struct Reach {
 pub struct TacticsGrid {
     width: u32,
     rows: u32,
+    /// `rows - 1`, checked to fit `i32` at construction.
+    span: i32,
     back_row: i32,
     cost: Vec<u16>,
 }
 
 impl TacticsGrid {
     /// A board holding world rows `back_row ..= back_row + rows - 1`, every cell [`BLOCKED`].
+    ///
+    /// # Errors
+    /// [`TacticsGridError::ZeroSize`] for a zero width or row count, [`TacticsGridError::TooLarge`]
+    /// above [`MAX_CELLS`], [`TacticsGridError::RowOverflow`] when the front row would pass `i32::MAX`.
     pub fn new(width: u32, rows: u32, back_row: i32) -> Result<Self, TacticsGridError> {
         if width == 0 || rows == 0 {
             return Err(TacticsGridError::ZeroSize);
@@ -93,9 +99,11 @@ impl TacticsGrid {
             return Err(TacticsGridError::TooLarge);
         }
         Self::front_of(back_row, rows)?;
+        let span = i32::try_from(rows - 1).map_err(|_| TacticsGridError::RowOverflow)?;
         Ok(Self {
             width,
             rows,
+            span,
             back_row,
             cost: vec![BLOCKED; cells as usize],
         })
@@ -126,9 +134,9 @@ impl TacticsGrid {
 
     /// Newest world row held.
     #[must_use]
-    pub fn front_row(&self) -> i32 {
-        // Checked at construction and on every advance.
-        self.back_row + (self.rows - 1) as i32
+    pub const fn front_row(&self) -> i32 {
+        // Cannot overflow: checked at construction and on every advance.
+        self.back_row + self.span
     }
 
     /// Ring slot of world row `y`, if the row is held.
@@ -142,7 +150,7 @@ impl TacticsGrid {
     }
 
     fn index(&self, cell: GridCell) -> Option<usize> {
-        if cell.x < 0 || cell.x as i64 >= i64::from(self.width) {
+        if cell.x < 0 || i64::from(cell.x) >= i64::from(self.width) {
             return None;
         }
         let slot = self.slot(cell.y)?;
@@ -150,6 +158,10 @@ impl TacticsGrid {
     }
 
     /// Writes the costs of held world row `y`.
+    ///
+    /// # Errors
+    /// [`TacticsGridError::RowLength`] when `costs` is not one row long,
+    /// [`TacticsGridError::RowNotHeld`] when the board does not hold row `y`.
     pub fn set_row(&mut self, y: i32, costs: &[u16]) -> Result<(), TacticsGridError> {
         if costs.len() != self.width as usize {
             return Err(TacticsGridError::RowLength {
@@ -165,6 +177,11 @@ impl TacticsGrid {
 
     /// Drops the back row and adds `costs` as the new front row.
     /// Returns the world row that collapsed.
+    ///
+    /// # Errors
+    /// [`TacticsGridError::RowLength`] when `costs` is not one row long,
+    /// [`TacticsGridError::RowOverflow`] when the new front row would pass `i32::MAX`
+    /// (the board is unchanged).
     pub fn advance(&mut self, costs: &[u16]) -> Result<i32, TacticsGridError> {
         if costs.len() != self.width as usize {
             return Err(TacticsGridError::RowLength {
@@ -197,6 +214,9 @@ impl TacticsGrid {
 
     /// Every cell reachable from `start` with total entry cost `<= budget`,
     /// sorted by `(y, x)`. The start cell (cost 0, no parent) is included.
+    ///
+    /// # Errors
+    /// [`TacticsGridError::OutsideBoard`] when `start` is not on the board.
     pub fn reachable(&self, start: GridCell, budget: u32) -> Result<Vec<Reach>, TacticsGridError> {
         let start_index = self.index(start).ok_or(TacticsGridError::OutsideBoard {
             x: start.x,
@@ -250,6 +270,9 @@ impl TacticsGrid {
 
     /// The chosen path from `start` to `target` (both ends included), or
     /// `None` if `target` is not reachable within `budget`.
+    ///
+    /// # Errors
+    /// [`TacticsGridError::OutsideBoard`] when `start` is not on the board.
     pub fn path(
         &self,
         start: GridCell,
