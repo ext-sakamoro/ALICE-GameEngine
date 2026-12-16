@@ -149,8 +149,13 @@ pub fn render_sprite_to_rgba8(
         frame_bytes.extend_from_slice(&v.to_le_bytes());
     }
 
-    let uniform =
-        device.create_buffer_init_via_queue(&queue, &frame_bytes, wgpu::BufferUsages::UNIFORM);
+    let uniform = buffer_via_queue(
+        &device,
+        &queue,
+        "uniform",
+        &frame_bytes,
+        wgpu::BufferUsages::UNIFORM,
+    );
 
     // Atlas texture upload.
     let atlas = device.create_texture(&wgpu::TextureDescriptor {
@@ -417,35 +422,24 @@ fn orthographic_matrix(l: f32, r: f32, b: f32, t: f32, n: f32, f: f32) -> [f32; 
     ]
 }
 
-/// Tiny helper for one-shot uniform buffer creation; declared here so the
-/// public surface stays minimal (no extra dependency on `wgpu::util`).
-trait BufferInitExt {
-    fn create_buffer_init_via_queue(
-        &self,
-        queue: &wgpu::Queue,
-        bytes: &[u8],
-        extra_usage: wgpu::BufferUsages,
-    ) -> wgpu::Buffer;
-}
-
-impl BufferInitExt for wgpu::Device {
-    fn create_buffer_init_via_queue(
-        &self,
-        queue: &wgpu::Queue,
-        bytes: &[u8],
-        extra_usage: wgpu::BufferUsages,
-    ) -> wgpu::Buffer {
-        // 4-byte align (uniform spec).
-        let len = ((bytes.len() + 3) & !3) as u64;
-        let buf = self.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("uniform"),
-            size: len,
-            usage: extra_usage | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        queue.write_buffer(&buf, 0, bytes);
-        buf
-    }
+/// A buffer of `bytes`, written through the queue. A buffer that cannot be made is an error of the
+/// device (its error scope gets it); `wgpu::util::DeviceExt::create_buffer_init` panics there,
+/// because it maps the buffer it has just asked for
+pub(crate) fn buffer_via_queue(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    label: &str,
+    bytes: &[u8],
+    usage: wgpu::BufferUsages,
+) -> wgpu::Buffer {
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some(label),
+        size: bytes.len() as u64,
+        usage: usage | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    queue.write_buffer(&buffer, 0, bytes);
+    buffer
 }
 
 /// WGSL for an SDF-glyph quad — samples a luminance-encoded SDF where
@@ -604,8 +598,13 @@ fn render_with_wgsl(
     for v in tint {
         frame_bytes.extend_from_slice(&v.to_le_bytes());
     }
-    let uniform =
-        device.create_buffer_init_via_queue(&queue, &frame_bytes, wgpu::BufferUsages::UNIFORM);
+    let uniform = buffer_via_queue(
+        &device,
+        &queue,
+        "uniform",
+        &frame_bytes,
+        wgpu::BufferUsages::UNIFORM,
+    );
 
     let atlas_tex = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("atlas"),
@@ -1032,10 +1031,12 @@ pub use depth_gpu::{DepthSpriteRenderer, SpriteAtlas};
 
 #[cfg(feature = "gpu")]
 mod depth_gpu {
-    use super::{billboard_corners, depth_sprite_order, depth_sprite_wgsl, DepthSpriteError};
+    use super::{
+        billboard_corners, buffer_via_queue, depth_sprite_order, depth_sprite_wgsl,
+        DepthSpriteError,
+    };
     use crate::hd2d_postfx::{Sprite3D, SpriteMode};
     use crate::vrm_render::SceneDepth;
-    use wgpu::util::DeviceExt;
 
     const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
     /// pos (3) + uv (2) + tint (4) floats
@@ -1329,13 +1330,13 @@ mod depth_gpu {
                 }
                 draws.push((atlas, blended));
             }
-            let frame = self
-                .device
-                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("depth sprite frame"),
-                    contents: bytemuck::cast_slice(&view_proj),
-                    usage: wgpu::BufferUsages::UNIFORM,
-                });
+            let frame = buffer_via_queue(
+                &self.device,
+                &self.queue,
+                "depth sprite frame",
+                bytemuck::cast_slice(&view_proj),
+                wgpu::BufferUsages::UNIFORM,
+            );
             let frame_bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("depth sprite frame"),
                 layout: &self.frame_layout,
@@ -1345,12 +1346,13 @@ mod depth_gpu {
                 }],
             });
             let vbuf = (!vertices.is_empty()).then(|| {
-                self.device
-                    .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                        label: Some("depth sprite vertices"),
-                        contents: bytemuck::cast_slice(&vertices),
-                        usage: wgpu::BufferUsages::VERTEX,
-                    })
+                buffer_via_queue(
+                    &self.device,
+                    &self.queue,
+                    "depth sprite vertices",
+                    bytemuck::cast_slice(&vertices),
+                    wgpu::BufferUsages::VERTEX,
+                )
             });
             let mut enc = self
                 .device

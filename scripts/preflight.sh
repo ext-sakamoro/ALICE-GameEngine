@@ -808,9 +808,37 @@ need() { command -v "$1" >/dev/null 2>&1 || { echo "missing tool: $1 ($2)" >&2; 
 #   - lock-audit.yml:lock-audit: uses actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 (an action this file cannot run)
 #   - public-text.yml:public-text: uses actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 (an action this file cannot run)
 #   - public-text.yml:public-text:Public text (tree at HEAD, then the pushed commits) (reads BEFORE, PR_BASE, a value only the runner has)
+#   - scene-image-mutants.yml:mutants:Install Mesa Vulkan (lavapipe) (no cargo / grep)
 
 need actionlint "brew install actionlint"
 command -v python >/dev/null 2>&1 || python() { python3 "$@"; }
+preflight_paths() {
+  python3 -c '
+import json, re, subprocess, sys
+kind, pats = sys.argv[1], json.loads(sys.argv[2])
+def rx(p):
+    out, i = "", 0
+    while i < len(p):
+        if p.startswith("**", i): out, i = out + ".*", i + 2
+        elif p[i] == "*": out, i = out + "[^/]*", i + 1
+        elif p[i] == "?": out, i = out + "[^/]", i + 1
+        else: out, i = out + re.escape(p[i]), i + 1
+    return re.compile(out + "$")
+def hit(path, ps):
+    r = False
+    for p in ps:
+        if p.startswith("!"):
+            if rx(p[1:]).match(path): r = False
+        elif rx(p).match(path): r = True
+    return r
+b = subprocess.run(["git", "merge-base", "HEAD", "origin/main"], capture_output=True, text=True).stdout.strip()
+if not b: sys.exit(0)
+files = set()
+for a in (["git", "diff", "--name-only", b, "HEAD"], ["git", "diff", "--name-only", "HEAD"]):
+    files |= set(subprocess.run(a, capture_output=True, text=True).stdout.split())
+sys.exit(0 if (any(hit(f, pats) for f in files) if kind == "paths" else any(not hit(f, pats) for f in files)) else 1)
+' "$1" "$2"
+}
 
 step "ci.yml / wasm2d: run"
 (
@@ -979,6 +1007,29 @@ step "ci.yml / physics: Test (physics)"
 )
 )
 
+if preflight_paths paths '["src/scene_image.rs", "src/host_read.rs", "src/sprite_render.rs", "src/vrm_render.rs", "tests/scene_image.rs", "scripts/scene_image_mutants.py", ".github/workflows/scene-image-mutants.yml"]'; then
+step "scene-image-mutants.yml / mutants: The images and what was compared"
+(
+  gh_step scene-image-mutants.yml.mutants
+(
+  set -o pipefail
+  cargo test --features gpu --test scene_image -- --include-ignored --nocapture 2>&1 | python3 scripts/min_passed.py --no-ignored scene_image=6
+)
+)
+else
+  echo 'PREFLIGHT-SKIP: scene-image-mutants.yml / mutants: The images and what was compared: the change touches none of its push paths' >&2
+fi
+
+if preflight_paths paths '["src/scene_image.rs", "src/host_read.rs", "src/sprite_render.rs", "src/vrm_render.rs", "tests/scene_image.rs", "scripts/scene_image_mutants.py", ".github/workflows/scene-image-mutants.yml"]'; then
+step "scene-image-mutants.yml / mutants: Mutants"
+(
+  gh_step scene-image-mutants.yml.mutants
+( python3 scripts/scene_image_mutants.py )
+)
+else
+  echo 'PREFLIGHT-SKIP: scene-image-mutants.yml / mutants: Mutants: the change touches none of its push paths' >&2
+fi
+
 step "ci.yml / physics: Walled-field mutants (physics)"
 (
   gh_step ci.yml.physics
@@ -995,7 +1046,7 @@ step "ci.yml / gpu-oracle: GPU tests (--include-ignored)"
   python3 scripts/test_gated_tests.py
   python3 scripts/gated_tests.py
   cargo test --features gpu --lib hd2d_postfx -- --include-ignored 2>&1 | python3 scripts/min_passed.py --no-ignored lib=15
-  cargo test --features gpu --lib scene_image -- --include-ignored 2>&1 | python3 scripts/min_passed.py --no-ignored lib=1
+  cargo test --features gpu --lib scene_image -- --include-ignored 2>&1 | python3 scripts/min_passed.py --no-ignored lib=4
   cargo test --features gpu --test vrm_render --test vrm_mtoon --test vrm_render_parts --test vrm_face_paint --test vrm_outline --test vrm_surface --test vrm_render_target --test vrm_render_persistent --test vrm_terms --test vrm_alpha_mask --test vrm_linear_light --test vrm_receive --test vrm_terms_teeth --test depth_sprite_scene --test depth_sprite_corners --test scene_image -- --include-ignored 2>&1 | python3 scripts/min_passed.py --no-ignored vrm_render=4 vrm_mtoon=5 vrm_render_parts=3 vrm_face_paint=5 vrm_outline=8 vrm_surface=13 vrm_render_target=4 vrm_render_persistent=4 vrm_terms=6 vrm_alpha_mask=3 vrm_linear_light=3 vrm_receive=3 vrm_terms_teeth=6 depth_sprite_scene=9 depth_sprite_corners=8 scene_image=6
 )
 )

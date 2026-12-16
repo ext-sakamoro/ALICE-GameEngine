@@ -416,6 +416,7 @@ let target = lock.acquire(Vec3::ZERO, Vec3::new(0.0, 0.0, 1.0), &cands);
 | tactics_grid | 301 | 9 | 1 行ずつ前へ進む盤の移動範囲 (整数の地形 cost、通れない cell、予算内の到達 cell と経路、同じ cost の時の親は (y, x) が最小の隣) |
 | action_combat | 600 | 14 | 3D アクション戦闘 — Hitbox/Hurtbox (sphere+capsule)、resolve_hits、ComboSystem 入力ウィンドウ、LockOn (cone)、HitStop |
 | hd2d_postfx | 320 | 11 | Sprite3D billboard + WGSL シェーダ (hd2d_sprite/ssgi/smaa)、naga validated |
+| scene_image | 506 | 4 | 画面の外の 1 枚を 1 回の呼び出しで描く: 不透明な部品・立った `Sprite3D`・先に上げた絵・camera を渡すと RGBA の行を返す (4 sample、validation と memory 不足の error は値で返る、描画と読み戻しの時間つき)、tests/scene_image.rs が ray caster と比べる |
 | shader | 439 | 15 | ShaderCache、5つのビルトインWGSLシェーダー |
 | particle | 720 | 22 | CPUエミッター、マルチシェイプ (Point/Sphere/Box/Cone)、重力、**Curl Noise 力場**、**TrailEmitter** (max-len cap 付き) |
 | import | 409 | 17 | Unity YAMLシーンパーサー、UE5 .uassetヘッダー、フォーマット検出 |
