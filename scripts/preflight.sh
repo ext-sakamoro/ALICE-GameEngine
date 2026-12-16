@@ -975,8 +975,14 @@ step "ci.yml / physics: Test (physics)"
 (
   export CARGO_TERM_COLOR="always"
   set -o pipefail
-  cargo test --features physics 2>&1 | python3 scripts/min_passed.py lib=1044 physics_hub_analytic=23 physics_hub_degenerate=10 vrm_reader=10 vrm0_reader=8 vrm_node_matrix=6 vrm_occlusion=3 vrm_occlusion_reach=1
+  cargo test --features physics 2>&1 | python3 scripts/min_passed.py lib=1044 physics_hub_analytic=23 physics_hub_degenerate=10 vrm_reader=10 vrm0_reader=8 vrm_node_matrix=6 vrm_occlusion=3 vrm_occlusion_reach=1 walled_field=3
 )
+)
+
+step "ci.yml / physics: Walled-field mutants (physics)"
+(
+  gh_step ci.yml.physics
+( export CARGO_TERM_COLOR="always"; python3 scripts/walled_field_mutants.py )
 )
 
 step "ci.yml / gpu-oracle: GPU tests (--include-ignored)"
