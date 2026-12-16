@@ -9,7 +9,10 @@ use std::fmt;
 // ---------------------------------------------------------------------------
 
 /// Errors that can occur within the game engine.
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// `PartialEq` only (not `Eq`): [`GameEngineError::WalledField`] carries
+/// ALICE-Physics' refusal, which holds `f32` clearances.
+#[derive(Debug, Clone, PartialEq)]
 pub enum GameEngineError {
     /// The entity does not exist or has been destroyed.
     EntityNotFound(EntityId),
@@ -21,6 +24,12 @@ pub enum GameEngineError {
     DuplicateEntity(EntityId),
     /// A generic engine error with a message.
     Generic(String),
+    /// ALICE-Physics refused a field with walls (no positive clearance, or a
+    /// reach larger than the clearance): its distance read at one point is not
+    /// trusted, so no contact or time of impact is reported instead of a
+    /// possibly wrong one.
+    #[cfg(feature = "physics")]
+    WalledField(alice_physics::sdf_collider::WalledFieldRefusal),
 }
 
 impl fmt::Display for GameEngineError {
@@ -33,6 +42,8 @@ impl fmt::Display for GameEngineError {
             Self::SceneNotFound(name) => write!(f, "scene not found: {name}"),
             Self::DuplicateEntity(id) => write!(f, "duplicate entity: {id}"),
             Self::Generic(msg) => write!(f, "{msg}"),
+            #[cfg(feature = "physics")]
+            Self::WalledField(r) => write!(f, "walled field refused: {r}"),
         }
     }
 }

@@ -4,6 +4,7 @@
 //! The shapes stay engine types (`f32`); the intersection law is
 //! `alice_physics::collider::{gjk, contact}`.
 
+use crate::ecs::GameEngineError;
 use crate::math::Vec3;
 use crate::physics3d::{from_fix, to_fix};
 
@@ -135,16 +136,20 @@ pub struct HybridContact {
     pub penetration: f32,
 }
 
-/// Mesh vertices inside the SDF (`alice_physics::sdf_collider::collide_point_sdf_field`
-/// per vertex): `normal` is the unit outward normal from `sdf_normal`, and
-/// `penetration` the depth below the surface (> 0). Vertices on or outside
-/// the surface give no contact.
-#[must_use]
+/// Mesh vertices inside the SDF given as two closures: a field without walls
+/// (see [`mesh_vs_sdf_field`] for one that declares them). `normal` is the
+/// unit outward normal from `sdf_normal`, and `penetration` the depth below
+/// the surface (> 0). Vertices on or outside the surface give no contact.
+///
+/// # Errors
+///
+/// As [`mesh_vs_sdf_field`]; a field made of closures declares no walls, so
+/// ALICE-Physics does not refuse it.
 pub fn mesh_vs_sdf(
     mesh_vertices: &[Vec3],
     sdf_eval: &dyn Fn(Vec3) -> f32,
     sdf_normal: &dyn Fn(Vec3) -> Vec3,
-) -> Vec<HybridContact> {
+) -> Result<Vec<HybridContact>, GameEngineError> {
     let field = alice_physics::sdf_collider::ClosureSdfQuery::new(
         |x: f32, y: f32, z: f32| sdf_eval(Vec3::new(x, y, z)),
         |x: f32, y: f32, z: f32| {
@@ -152,19 +157,37 @@ pub fn mesh_vs_sdf(
             (n.x(), n.y(), n.z())
         },
     );
+    mesh_vs_sdf_field(mesh_vertices, &field)
+}
+
+/// Mesh vertices inside `field` (`alice_physics::sdf_collider::collide_point_sdf_field`
+/// per vertex, identity frame): `normal` is the field's unit outward normal and
+/// `penetration` the depth below the surface (> 0). Vertices on or outside the
+/// surface give no contact.
+///
+/// # Errors
+///
+/// [`GameEngineError::WalledField`] when the field declares walls without a
+/// positive clearance (`SdfQuery::query_wall_clearance`): one refused vertex
+/// refuses the whole call, so a refused field never reads as "no contact".
+pub fn mesh_vs_sdf_field(
+    mesh_vertices: &[Vec3],
+    field: &dyn alice_physics::sdf_collider::SdfQuery,
+) -> Result<Vec<HybridContact>, GameEngineError> {
     let frame = alice_physics::sdf_collider::SdfFrame::IDENTITY;
-    mesh_vertices
-        .iter()
-        .filter_map(|&v| {
-            let c =
-                alice_physics::sdf_collider::collide_point_sdf_field(to_fix(v.0), &field, &frame)?;
-            Some(HybridContact {
+    let mut contacts = Vec::new();
+    for &v in mesh_vertices {
+        let c = alice_physics::sdf_collider::collide_point_sdf_field(to_fix(v.0), field, &frame)
+            .map_err(GameEngineError::WalledField)?;
+        if let Some(c) = c {
+            contacts.push(HybridContact {
                 point: v,
                 normal: Vec3(from_fix(c.normal)),
                 penetration: c.depth.to_f32(),
-            })
-        })
-        .collect()
+            });
+        }
+    }
+    Ok(contacts)
 }
 
 #[cfg(test)]
@@ -313,7 +336,8 @@ mod tests {
         // Sphere SDF at origin, radius 1.0
         let sdf_eval = |p: Vec3| p.length() - 1.0;
         let sdf_normal = |p: Vec3| p.normalize();
-        let contacts = mesh_vs_sdf(&verts, &sdf_eval, &sdf_normal);
+        let contacts =
+            mesh_vs_sdf(&verts, &sdf_eval, &sdf_normal).expect("a closure field has no walls");
         // (0,0,0) is 1.0 deep, (0.5,0,0) 0.5 deep, (2,0,0) outside
         assert_eq!(contacts.len(), 2);
         assert!((contacts[0].penetration - 1.0).abs() < 1e-6);
@@ -333,7 +357,8 @@ mod tests {
         ];
         let sdf_eval = |p: Vec3| p.y();
         let sdf_normal = |_: Vec3| Vec3::new(0.0, 2.0, 0.0);
-        let contacts = mesh_vs_sdf(&verts, &sdf_eval, &sdf_normal);
+        let contacts =
+            mesh_vs_sdf(&verts, &sdf_eval, &sdf_normal).expect("a closure field has no walls");
         assert_eq!(
             contacts.len(),
             1,
@@ -348,6 +373,8 @@ mod tests {
         let verts = vec![Vec3::new(5.0, 5.0, 5.0)];
         let sdf_eval = |p: Vec3| p.length() - 1.0;
         let sdf_normal = |p: Vec3| p.normalize();
-        assert!(mesh_vs_sdf(&verts, &sdf_eval, &sdf_normal).is_empty());
+        assert!(mesh_vs_sdf(&verts, &sdf_eval, &sdf_normal)
+            .expect("a closure field has no walls")
+            .is_empty());
     }
 }

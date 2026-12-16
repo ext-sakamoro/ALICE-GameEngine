@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Changed
+- 依存: `alice-physics` の要求を `>=4, <6` から `>=4, <7` に広げ、lock を ALICE-Physics main の 6.0.0 (b909a796) に移す lock の変更は alice-physics と alice-physics-core の 2 package だけ 6.0 で `collide_point_sdf_field` と `sphere_trace_sdf_field` が壁を持つ場を拒否する (`WalledFieldRefusal`) ようになったので、下の API の変更を伴う
+- **破壊的変更 (0.8.0)**: `collision::mesh_vs_sdf` は `Result<Vec<HybridContact>, GameEngineError>`、`physics3d::sdf_ccd` は `Result<Option<CcdHit>, GameEngineError>` を返す 壁を持つ場の拒否は `GameEngineError::WalledField` で呼び手に届き、「接触なし」「衝突なし」には読み替えない 閉包で渡す場は壁を持たないので、移行は呼び出しに `?` (または `expect`) を足すだけ `GameEngineError` は `Eq` を外した (`PartialEq` のみ、拒否が `f32` の clearance を持つため)
+- 追加: `collision::mesh_vs_sdf_field` と `physics3d::sdf_ccd_field` (壁を宣言できる `SdfQuery` の場を取る) と、`physics3d` からの `SdfQuery` / `WalledFieldRefusal` の再公開 試験 `tests/walled_field.rs`: clearance 0 の場は両方で `Err`、ccd の半径が clearance を超えると `Err`、壁のない場は 0.7.0 と同じ接触と衝突時刻 (閉包の入口と bit で一致) 変異 4 件 (`scripts/walled_field_mutants.py`、拒否を None に読み替える / clearance を無視する、各入口) は全件 red、physics の CI で回す
+
 ### Security
 - 依存: `winit` を default feature なしにし、`wayland-csd-adwaita` を `wayland-csd-adwaita-notitle` に替える Linux の Wayland で窓枠 (CSD) の題名の文字だけが描かれなくなり、`ab_glyph` / `ttf-parser` (RUSTSEC-2026-0192、保守終了) が依存から外れる 他の feature (`rwh_06` / `x11` / `wayland` / `wayland-dlopen`) は既定と同じ、lock は 4 package の削除だけ
 - serde_json を 1.0.157 へ (RUSTSEC-2026-0649 / 0650 / 0659、Cargo.lock、他の依存は動かしていない)

@@ -27,7 +27,7 @@ dependencies = [
 
 [[package]]
 name = "alice-game-engine"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "alice-physics",
  "alice-sdf",
@@ -56,16 +56,16 @@ dependencies = [
 
 [[package]]
 name = "alice-physics"
-version = "5.0.0"
-source = "git+https://github.com/ext-sakamoro/ALICE-Physics?branch=main#d2188caa480adab6ebb5aa332324bc8075b4ceba"
+version = "6.0.0"
+source = "git+https://github.com/ext-sakamoro/ALICE-Physics?branch=main#b909a796677431134e49e69fa76a04f39b08199f"
 dependencies = [
  "alice-physics-core",
 ]
 
 [[package]]
 name = "alice-physics-core"
-version = "5.0.0"
-source = "git+https://github.com/ext-sakamoro/ALICE-Physics?branch=main#d2188caa480adab6ebb5aa332324bc8075b4ceba"
+version = "6.0.0"
+source = "git+https://github.com/ext-sakamoro/ALICE-Physics?branch=main#b909a796677431134e49e69fa76a04f39b08199f"
 dependencies = [
  "alice-det-math",
  "sha2",
