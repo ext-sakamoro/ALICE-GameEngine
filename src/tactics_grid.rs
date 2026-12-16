@@ -32,6 +32,7 @@ pub const MAX_CELLS: u64 = 1 << 24;
 
 /// Why a board operation was refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum TacticsGridError {
     /// Width or row count is zero.
     ZeroSize,
@@ -45,6 +46,9 @@ pub enum TacticsGridError {
     RowNotHeld { y: i32 },
     /// The cell is not on the board (column out of range or row not held).
     OutsideBoard { x: i32, y: i32 },
+    /// A cell of the path names a parent that is not among the reachable cells.
+    /// [`TacticsGrid::reachable`] never builds such a tree; the path is refused, not guessed.
+    ParentNotReached { x: i32, y: i32 },
 }
 
 impl core::fmt::Display for TacticsGridError {
@@ -58,6 +62,9 @@ impl core::fmt::Display for TacticsGridError {
             }
             Self::RowNotHeld { y } => write!(f, "world row {y} is not held by the board"),
             Self::OutsideBoard { x, y } => write!(f, "cell ({x}, {y}) is not on the board"),
+            Self::ParentNotReached { x, y } => {
+                write!(f, "parent cell ({x}, {y}) is not among the reachable cells")
+            }
         }
     }
 }
@@ -272,30 +279,73 @@ impl TacticsGrid {
     /// `None` if `target` is not reachable within `budget`.
     ///
     /// # Errors
-    /// [`TacticsGridError::OutsideBoard`] when `start` is not on the board.
+    /// [`TacticsGridError::OutsideBoard`] when `start` is not on the board,
+    /// [`TacticsGridError::ParentNotReached`] when the tree of parents is broken.
     pub fn path(
         &self,
         start: GridCell,
         budget: u32,
         target: GridCell,
     ) -> Result<Option<Vec<GridCell>>, TacticsGridError> {
-        let reach = self.reachable(start, budget)?;
-        let find = |c: GridCell| {
-            reach
-                .binary_search_by_key(&(c.y, c.x), |r| (r.cell.y, r.cell.x))
-                .ok()
-                .map(|k| reach[k])
-        };
-        let Some(mut at) = find(target) else {
-            return Ok(None);
-        };
-        let mut path = vec![at.cell];
-        while let Some(p) = at.parent {
-            // Every parent was settled before its child, so it is in `reach`.
-            at = find(p).expect("parent of a reachable cell is reachable");
-            path.push(at.cell);
+        walk_back(&self.reachable(start, budget)?, target)
+    }
+}
+
+/// The path to `target` along the parents of `reach`, which is sorted by `(y, x)`; `None` if
+/// `target` is not in it.
+fn walk_back(reach: &[Reach], target: GridCell) -> Result<Option<Vec<GridCell>>, TacticsGridError> {
+    let find = |c: GridCell| {
+        reach
+            .binary_search_by_key(&(c.y, c.x), |r| (r.cell.y, r.cell.x))
+            .ok()
+            .map(|k| reach[k])
+    };
+    let Some(mut at) = find(target) else {
+        return Ok(None);
+    };
+    let mut path = vec![at.cell];
+    while let Some(p) = at.parent {
+        at = find(p).ok_or(TacticsGridError::ParentNotReached { x: p.x, y: p.y })?;
+        path.push(at.cell);
+    }
+    path.reverse();
+    Ok(Some(path))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn reach(x: i32, y: i32, cost: u32, parent: Option<(i32, i32)>) -> Reach {
+        Reach {
+            cell: GridCell::new(x, y),
+            cost,
+            parent: parent.map(|(x, y)| GridCell::new(x, y)),
         }
-        path.reverse();
-        Ok(Some(path))
+    }
+
+    /// Written by hand: start (0,0) -> (1,0) -> (2,0), then the same tree without (1,0).
+    #[test]
+    fn a_missing_parent_is_refused_and_named() {
+        let whole = [
+            reach(0, 0, 0, None),
+            reach(1, 0, 1, Some((0, 0))),
+            reach(2, 0, 2, Some((1, 0))),
+        ];
+        let target = GridCell::new(2, 0);
+        assert_eq!(
+            walk_back(&whole, target),
+            Ok(Some(vec![
+                GridCell::new(0, 0),
+                GridCell::new(1, 0),
+                GridCell::new(2, 0)
+            ]))
+        );
+        let broken = [whole[0], whole[2]];
+        assert_eq!(
+            walk_back(&broken, target),
+            Err(TacticsGridError::ParentNotReached { x: 1, y: 0 })
+        );
+        assert_eq!(walk_back(&broken, GridCell::new(1, 0)), Ok(None));
     }
 }
