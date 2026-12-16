@@ -43,6 +43,9 @@
 //!   `max_steps_per_update`, the time left over is dropped (no catch-up
 //!   spiral).
 
+/// The field trait taken by [`sdf_ccd_field`] and [`crate::collision::mesh_vs_sdf_field`]
+/// (a field declares walls through `query_wall_clearance`), and the refusal they return.
+pub use alice_physics::sdf_collider::{SdfQuery, WalledFieldRefusal};
 use alice_physics::{Fix128, QuatFix, RigidBody, Vec3Fix};
 use glam::{Quat, Vec3};
 
@@ -1059,9 +1062,15 @@ impl crate::bridge::CollisionProvider for PhysicsWorld {
 /// iterations, contact tolerance 1 mm).
 ///
 /// `time_of_impact` is at most the true time of impact and short of it by
-/// about `0.001 / |velocity · dt|`. `None` when the sphere does not reach
+/// about `0.001 / |velocity · dt|`. `Ok(None)` when the sphere does not reach
 /// the surface within `dt`, when `velocity · dt` is zero, or when the
-/// iteration budget runs out.
+/// iteration budget runs out. The closure is a field without walls (see
+/// [`sdf_ccd_field`] for one that declares them).
+///
+/// # Errors
+///
+/// As [`sdf_ccd_field`]; a field made of a closure declares no walls, so
+/// ALICE-Physics does not refuse it.
 pub fn sdf_ccd(
     sdf_eval: &dyn Fn(Vec3) -> f32,
     start: Vec3,
@@ -1069,13 +1078,34 @@ pub fn sdf_ccd(
     radius: f32,
     dt: f32,
     max_steps: u32,
-) -> Option<CcdHit> {
-    let displacement = velocity * dt;
+) -> Result<Option<CcdHit>, crate::ecs::GameEngineError> {
     // The normal (used by the trace only for its contact point, which
     // `CcdHit` does not report) comes from alice_physics' central differences.
     let field = alice_physics::sdf_collider::DistanceSdfQuery::new(|x: f32, y: f32, z: f32| {
         sdf_eval(Vec3::new(x, y, z))
     });
+    sdf_ccd_field(&field, start, velocity, radius, dt, max_steps)
+}
+
+/// [`sdf_ccd`] against `field`, which may declare walls
+/// (`SdfQuery::query_wall_clearance`); `distance` is the field's distance at
+/// the hit position.
+///
+/// # Errors
+///
+/// [`crate::ecs::GameEngineError::WalledField`] when the field declares walls
+/// and `radius` is larger than their clearance (or the clearance is not
+/// positive), or when its step limit stops the march: the trace would not see
+/// a piece across a wall, so it reports a refusal instead of "no hit".
+pub fn sdf_ccd_field(
+    field: &dyn alice_physics::sdf_collider::SdfQuery,
+    start: Vec3,
+    velocity: Vec3,
+    radius: f32,
+    dt: f32,
+    max_steps: u32,
+) -> Result<Option<CcdHit>, crate::ecs::GameEngineError> {
+    let displacement = velocity * dt;
     let config = alice_physics::SdfCcdConfig {
         max_iterations: max_steps as usize,
         ..alice_physics::SdfCcdConfig::default()
@@ -1084,17 +1114,21 @@ pub fn sdf_ccd(
         to_fix(start),
         to_fix(displacement),
         fx(radius),
-        &field,
+        field,
         &alice_physics::sdf_collider::SdfFrame::IDENTITY,
         &config,
-    )?;
+    )
+    .map_err(crate::ecs::GameEngineError::WalledField)?;
+    let Some(toi) = toi else {
+        return Ok(None);
+    };
     let time_of_impact = toi.t.to_f32();
     let position = start + displacement * time_of_impact;
-    Some(CcdHit {
+    Ok(Some(CcdHit {
         position,
         time_of_impact,
-        distance: sdf_eval(position),
-    })
+        distance: field.query_distance(position.x, position.y, position.z),
+    }))
 }
 
 #[cfg(test)]
@@ -1127,7 +1161,8 @@ mod tests {
             0.1,
             1.0,
             64,
-        );
+        )
+        .expect("a closure field has no walls");
         let h = hit.expect("the path crosses the sphere");
         assert!(h.time_of_impact > 0.0 && h.time_of_impact < 1.0);
     }
@@ -1141,7 +1176,8 @@ mod tests {
             0.1,
             1.0,
             64,
-        );
+        )
+        .expect("a closure field has no walls");
         assert!(hit.is_none());
     }
 
@@ -1155,6 +1191,7 @@ mod tests {
             1.0,
             32
         )
+        .expect("a closure field has no walls")
         .is_none());
     }
 
@@ -1170,6 +1207,7 @@ mod tests {
             1.0,
             64,
         )
+        .expect("a closure field has no walls")
         .unwrap();
         assert!(
             h.time_of_impact.abs() < f32::EPSILON,
@@ -1192,6 +1230,7 @@ mod tests {
             1.0,
             64,
         )
+        .expect("a closure field has no walls")
         .unwrap();
         assert!(
             h.time_of_impact <= 0.39 + 1e-6 && h.time_of_impact >= 0.39 - 2e-4,
@@ -1219,6 +1258,7 @@ mod tests {
             1.5,
             64,
         )
+        .expect("a closure field has no walls")
         .unwrap();
         assert!(
             h.time_of_impact <= t_star + 1e-6 && h.time_of_impact >= t_star - 2e-4,
@@ -1234,6 +1274,7 @@ mod tests {
             1.5,
             64
         )
+        .expect("a closure field has no walls")
         .is_none());
         // Too short a sweep to reach it: |d| = 1.5 < 3 - 1.2.
         assert!(sdf_ccd(
@@ -1244,6 +1285,7 @@ mod tests {
             1.5,
             64
         )
+        .expect("a closure field has no walls")
         .is_none());
     }
 
