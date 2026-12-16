@@ -18,7 +18,7 @@ crate-type = ["rlib", "staticlib", "cdylib"]
 
 [features]
 default = []
-gpu = ["wgpu", "pollster", "bytemuck"]
+gpu = ["wgpu", "pollster", "bytemuck", "dep:ash"]
 window = ["winit", "gpu"]
 sdf = []
 audio = []
@@ -80,6 +80,10 @@ axum = { version = "0.7", features = ["ws"], optional = true }
 sha2 = "0.10"
 approx = "0.5"
 naga = { version = "25", default-features = false, features = ["wgsl-in"] }
+
+# The Vulkan barrier before a mapped read (src/host_read.rs): the targets wgpu builds Vulkan for
+[target.'cfg(any(windows, all(unix, not(target_os = "emscripten"), not(target_vendor = "apple"))))'.dependencies]
+ash = { version = "0.38", optional = true, default-features = false }
 
 # tests/wasm2d.rs, in a browser
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]

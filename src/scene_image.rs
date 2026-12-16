@@ -1,0 +1,376 @@
+//! An image of a 3D scene with standing sprites, drawn off screen by one call
+//!
+//! [`SceneImageRenderer`] owns the device. [`SceneImageRenderer::draw`] takes the opaque parts
+//! ([`crate::vrm_render::ToonPart`]), the sprites ([`crate::hd2d_postfx::Sprite3D`], whose
+//! `texture_id` is an id [`SceneImageRenderer::add_image`] returned) and a camera, and returns
+//! the image as RGBA8 rows, top row first. 4 samples per pixel, colours written as given (no sRGB
+//! conversion), the sprites depth-tested against the parts and each other. An error the device
+//! reports comes back as [`SceneImageError::Device`], never as a panic of the uncaptured-error
+//! handler. The caller needs no wgpu type.
+
+use crate::hd2d_postfx::Sprite3D;
+use crate::host_read::before_host_read;
+use crate::math::{Mat4, Vec3};
+use crate::sprite_render::{DepthSpriteError, DepthSpriteRenderer, SpriteAtlas};
+use crate::vrm_render::{RenderError, ToonPart, ToonRenderer};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+const SAMPLES: u32 = 4;
+
+/// Where the scene is seen from: a right-handed perspective view with +Y up
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SceneCamera {
+    /// The camera's position
+    pub eye: Vec3,
+    /// The point in the middle of the image
+    pub target: Vec3,
+    /// The vertical field of view in radians, between 0 and pi
+    pub fov_y: f32,
+    /// The distance of the near plane, above 0
+    pub near: f32,
+    /// The distance of the far plane, above `near`
+    pub far: f32,
+}
+
+impl SceneCamera {
+    /// The column-major view-projection matrix for an image `aspect` times as wide as high
+    fn view_proj(&self, aspect: f32) -> Result<[f32; 16], SceneImageError> {
+        let bad = |what: &str| Err(SceneImageError::BadCamera(format!("{what}: {self:?}")));
+        let (forward, up) = (self.target.0 - self.eye.0, glam::Vec3::Y);
+        if !(self.eye.0.is_finite() && self.target.0.is_finite()) {
+            return bad("a non-finite position");
+        }
+        // the sine of the angle to the up direction; 0 for a target at the eye
+        let side = forward.normalize_or_zero().cross(up).length();
+        if side < 1e-4 {
+            return bad("no direction, or one along the up axis");
+        }
+        if !(self.fov_y > 0.0 && self.fov_y < std::f32::consts::PI) {
+            return bad("a field of view outside 0..pi");
+        }
+        if !(self.near > 0.0 && self.far > self.near && self.far.is_finite()) {
+            return bad("near and far planes out of order");
+        }
+        let m = Mat4::perspective(self.fov_y, aspect, self.near, self.far)
+            * Mat4::look_at(self.eye, self.target, Vec3(up));
+        Ok(m.0.to_cols_array())
+    }
+}
+
+/// An image and how long it took
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SceneImage {
+    /// Pixels per row
+    pub width: u32,
+    /// Rows
+    pub height: u32,
+    /// `width * height * 4` bytes, top row first
+    pub rgba: Vec<u8>,
+    /// From the call to the end of the GPU's drawing
+    pub draw_time: Duration,
+    /// Copying the image back to memory, after the drawing
+    pub read_time: Duration,
+}
+
+/// Why a scene image was not drawn
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub enum SceneImageError {
+    /// A camera that gives no view (the reason and the camera)
+    BadCamera(String),
+    /// No device, a part or a size the 3D pass refuses, or a failed readback
+    Render(RenderError),
+    /// An image or a sprite the sprite pass refuses
+    Sprite(DepthSpriteError),
+    /// An error the device reported (validation, out of memory, lost)
+    Device(String),
+}
+
+impl std::fmt::Display for SceneImageError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::BadCamera(e) => write!(f, "bad camera: {e}"),
+            Self::Render(e) => write!(f, "{e}"),
+            Self::Sprite(e) => write!(f, "{e}"),
+            Self::Device(e) => write!(f, "device error: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for SceneImageError {}
+
+impl From<RenderError> for SceneImageError {
+    fn from(e: RenderError) -> Self {
+        Self::Render(e)
+    }
+}
+
+impl From<DepthSpriteError> for SceneImageError {
+    fn from(e: DepthSpriteError) -> Self {
+        Self::Sprite(e)
+    }
+}
+
+/// Draws scene images of one size on its own device
+pub struct SceneImageRenderer {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    lost: Arc<Mutex<Option<String>>>,
+    toon: ToonRenderer,
+    sprites: DepthSpriteRenderer,
+    images: Vec<SpriteAtlas>,
+    target: wgpu::Texture,
+    view: wgpu::TextureView,
+    readback: wgpu::Buffer,
+    /// Bytes between the starts of two rows in `readback`
+    stride: u32,
+    width: u32,
+    height: u32,
+}
+
+/// Runs `f` and returns its result, or the error the device reported meanwhile
+fn checked<T>(
+    device: &wgpu::Device,
+    lost: &Mutex<Option<String>>,
+    f: impl FnOnce() -> Result<T, SceneImageError>,
+) -> Result<T, SceneImageError> {
+    device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+    device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let out = f();
+    let validation = pollster::block_on(device.pop_error_scope());
+    let memory = pollster::block_on(device.pop_error_scope());
+    let reported = validation.or(memory).map(|e| e.to_string());
+    let lost = lost.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    match lost.or(reported) {
+        Some(e) => Err(SceneImageError::Device(e)),
+        None => out,
+    }
+}
+
+impl SceneImageRenderer {
+    /// A renderer on the default adapter, drawing `width` x `height` images
+    ///
+    /// # Errors
+    ///
+    /// [`SceneImageError::Render`] for a size outside 1..=8192 or no device,
+    /// [`SceneImageError::Device`] when the device cannot make an image of this size
+    pub fn new(width: u32, height: u32) -> Result<Self, SceneImageError> {
+        Self::with_limits(width, height, wgpu::Limits::default())
+    }
+
+    fn with_limits(
+        width: u32,
+        height: u32,
+        required_limits: wgpu::Limits,
+    ) -> Result<Self, SceneImageError> {
+        if !(1..=8192).contains(&width) || !(1..=8192).contains(&height) {
+            return Err(RenderError::BadMesh(format!("image size {width} x {height}")).into());
+        }
+        let none = |e: String| SceneImageError::Render(RenderError::NoDevice(e));
+        let instance = wgpu::Instance::default();
+        let adapter =
+            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+                .map_err(|e| none(e.to_string()))?;
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            label: Some("scene image"),
+            required_limits,
+            ..wgpu::DeviceDescriptor::default()
+        }))
+        .map_err(|e| none(e.to_string()))?;
+        let lost = Arc::new(Mutex::new(None));
+        let report = Arc::clone(&lost);
+        device.set_device_lost_callback(move |reason, message| {
+            *report.lock().unwrap_or_else(PoisonError::into_inner) =
+                Some(format!("lost ({reason:?}): {message}"));
+        });
+        let stride = (width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+        let (toon, sprites, target, readback) = checked(&device, &lost, || {
+            let mut toon =
+                ToonRenderer::with_device(device.clone(), queue.clone(), FORMAT, width, height)?;
+            toon.set_samples(SAMPLES)?;
+            let sprites = DepthSpriteRenderer::new(device.clone(), queue.clone(), FORMAT, SAMPLES)?;
+            let target = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("scene image"),
+                size: wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: FORMAT,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+            });
+            let readback = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("scene image readback"),
+                size: u64::from(stride) * u64::from(height),
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            });
+            Ok((toon, sprites, target, readback))
+        })?;
+        let view = target.create_view(&wgpu::TextureViewDescriptor::default());
+        Ok(Self {
+            device,
+            queue,
+            lost,
+            toon,
+            sprites,
+            images: Vec::new(),
+            target,
+            view,
+            readback,
+            stride,
+            width,
+            height,
+        })
+    }
+
+    /// Uploads a `width` x `height` RGBA8 image (rows top first) and returns its id, the
+    /// `texture_id` of the sprites that show it. It is kept as long as the renderer
+    ///
+    /// # Errors
+    ///
+    /// [`SceneImageError::Sprite`] for a size of 0 or past the device's limit, or a byte count
+    /// other than `width * height * 4`; [`SceneImageError::Device`]
+    pub fn add_image(
+        &mut self,
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+    ) -> Result<u32, SceneImageError> {
+        let id = u32::try_from(self.images.len()).map_err(|_| {
+            SceneImageError::Sprite(DepthSpriteError::BadAtlas("too many images".into()))
+        })?;
+        let image = checked(&self.device, &self.lost, || {
+            Ok(self.sprites.atlas(width, height, rgba)?)
+        })?;
+        self.images.push(image);
+        Ok(id)
+    }
+
+    /// Draws the parts and the sprites as `camera` sees them, over the colour `clear`. The
+    /// `view_proj` and `clear` of a part's parameters are not used
+    ///
+    /// # Errors
+    ///
+    /// [`SceneImageError::BadCamera`]; [`SceneImageError::Render`] as
+    /// [`ToonRenderer::draw_parts`] (no part among them); [`SceneImageError::Sprite`] as
+    /// [`DepthSpriteRenderer::draw`] (an id that was not added among them);
+    /// [`SceneImageError::Device`]
+    pub fn draw(
+        &mut self,
+        camera: &SceneCamera,
+        clear: [f32; 4],
+        parts: &[ToonPart<'_>],
+        sprites: &[Sprite3D],
+    ) -> Result<SceneImage, SceneImageError> {
+        let start = Instant::now();
+        #[allow(clippy::cast_precision_loss)] // both are at most 8192
+        let view_proj = camera.view_proj(self.width as f32 / self.height as f32)?;
+        let seen: Vec<ToonPart<'_>> = parts
+            .iter()
+            .map(|p| {
+                let mut p = *p;
+                p.params.view_proj = view_proj;
+                p
+            })
+            .collect();
+        let images: Vec<&SpriteAtlas> = self.images.iter().collect();
+        checked(&self.device, &self.lost, || {
+            let scene =
+                self.toon
+                    .draw_parts_terms_keep_depth_into(&seen, &[], clear, &self.view)?;
+            self.sprites.draw(
+                &scene,
+                view_proj,
+                camera.eye.0.to_array(),
+                sprites,
+                &images,
+                &self.view,
+            )?;
+            wait(&self.device)
+        })?;
+        let drawn = Instant::now();
+        let rgba = checked(&self.device, &self.lost, || self.read_back())?;
+        Ok(SceneImage {
+            width: self.width,
+            height: self.height,
+            rgba,
+            draw_time: drawn - start,
+            read_time: drawn.elapsed(),
+        })
+    }
+
+    fn read_back(&self) -> Result<Vec<u8>, SceneImageError> {
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("scene image readback"),
+            });
+        encoder.copy_texture_to_buffer(
+            self.target.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &self.readback,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(self.stride),
+                    rows_per_image: Some(self.height),
+                },
+            },
+            self.target.size(),
+        );
+        before_host_read(&self.device, &mut encoder);
+        self.queue.submit(Some(encoder.finish()));
+        let slice = self.readback.slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |r| {
+            // the receiver is gone only when `wait` below has failed, which is returned
+            let _ = tx.send(r);
+        });
+        wait(&self.device)?;
+        rx.recv()
+            .map_err(|e| RenderError::Readback(e.to_string()))?
+            .map_err(|e| RenderError::Readback(e.to_string()))?;
+        let row = self.width as usize * 4;
+        let rgba = slice
+            .get_mapped_range()
+            .chunks_exact(self.stride as usize)
+            .flat_map(|r| &r[..row])
+            .copied()
+            .collect();
+        self.readback.unmap();
+        Ok(rgba)
+    }
+}
+
+fn wait(device: &wgpu::Device) -> Result<(), SceneImageError> {
+    device
+        .poll(wgpu::PollType::Wait)
+        .map(|_| ())
+        .map_err(|e| SceneImageError::Device(e.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A device that takes images up to 256 wide reports a validation error for 300: it is
+    /// returned (the uncaptured-error handler would panic), and 200 works
+    #[test]
+    #[ignore = "needs a working GPU adapter"]
+    fn scene_image_returns_the_device_error() {
+        let small = wgpu::Limits {
+            max_texture_dimension_2d: 256,
+            ..wgpu::Limits::default()
+        };
+        let got = SceneImageRenderer::with_limits(300, 70, small.clone()).err();
+        assert!(matches!(got, Some(SceneImageError::Device(_))), "{got:?}");
+        let ok = SceneImageRenderer::with_limits(200, 70, small).err();
+        assert!(ok.is_none(), "{ok:?}");
+    }
+}

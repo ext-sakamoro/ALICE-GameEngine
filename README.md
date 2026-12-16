@@ -1053,6 +1053,7 @@ while !script.is_done() { script.step(&mut ctx); }
 | tactics_grid | 301 | 9 | Movement range on a board that advances row by row: integer terrain costs, blocked cells, reachable cells and paths within a budget, ties broken by the smallest (y, x) parent |
 | action_combat | 600 | 14 | 3D action combat — Hitbox/Hurtbox (sphere+capsule), resolve_hits, ComboSystem with input window, LockOn (cone), HitStop |
 | hd2d_postfx | 320 | 11 | Sprite3D billboard + WGSL templates (hd2d_sprite/ssgi/smaa), naga-validated |
+| scene_image | 376 | 1 | One call for an off-screen image: opaque parts, standing `Sprite3D`s, uploaded images and a camera in, RGBA rows out (4 samples, device errors returned, drawing and readback timed); tests/scene_image.rs compares it with a ray caster |
 | shader | 439 | 15 | ShaderCache, 5 built-in WGSL shaders |
 | particle | 720 | 22 | CPU emitter, multi-shape (Point/Sphere/Box/Cone), gravity, **curl-noise force field**, **TrailEmitter** with max-len cap |
 | import | 409 | 17 | Unity YAML scene parser, UE5 .uasset header parser, format detection |
