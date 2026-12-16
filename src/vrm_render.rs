@@ -1133,7 +1133,7 @@ pub fn check_mesh(
 }
 
 #[cfg(feature = "gpu")]
-pub use gpu::ToonRenderer;
+pub use gpu::{SceneDepth, ToonRenderer};
 
 /// The GPU objects a [`ToonRenderer`] has made since it was made, by kind (a drawing loop that
 /// makes some at every frame grows without bound where the GPU memory is freed only by a garbage
@@ -1159,6 +1159,53 @@ mod gpu {
 
     const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
     const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+
+    /// The depth (and with 4 samples the unresolved multisampled colour) a
+    /// [`ToonRenderer::draw_parts_terms_keep_depth_into`] kept, for a later pass on the same
+    /// device; it borrows the renderer, so the targets stay as they are while it lives
+    #[derive(Debug)]
+    pub struct SceneDepth<'r> {
+        depth: wgpu::TextureView,
+        msaa: Option<wgpu::TextureView>,
+        samples: u32,
+        format: wgpu::TextureFormat,
+        width: u32,
+        height: u32,
+        _renderer: std::marker::PhantomData<&'r ToonRenderer>,
+    }
+
+    impl SceneDepth<'_> {
+        /// The kept depth (`Depth32Float`, `samples()` per pixel)
+        #[must_use]
+        pub const fn depth(&self) -> &wgpu::TextureView {
+            &self.depth
+        }
+
+        /// With 4 samples, the kept multisampled colour (not yet resolved); with 1, `None` (the
+        /// colour is already in the view)
+        #[must_use]
+        pub const fn msaa(&self) -> Option<&wgpu::TextureView> {
+            self.msaa.as_ref()
+        }
+
+        /// The samples per pixel (1 or 4)
+        #[must_use]
+        pub const fn samples(&self) -> u32 {
+            self.samples
+        }
+
+        /// The colour format of the image
+        #[must_use]
+        pub const fn format(&self) -> wgpu::TextureFormat {
+            self.format
+        }
+
+        /// The image size, width and height
+        #[must_use]
+        pub const fn size(&self) -> (u32, u32) {
+            (self.width, self.height)
+        }
+    }
 
     /// An offscreen toon renderer of one size
     pub struct ToonRenderer {
@@ -1816,7 +1863,7 @@ mod gpu {
                 drop(kept);
                 out
             };
-            let mut enc = self.encode(parts, terms, clear, &tview)?;
+            let mut enc = self.encode(parts, terms, clear, &tview, false)?;
             enc.copy_texture_to_buffer(
                 wgpu::TexelCopyTextureInfo {
                     texture: &target,
@@ -1885,9 +1932,48 @@ mod gpu {
             clear: [f32; 4],
             view: &wgpu::TextureView,
         ) -> Result<(), RenderError> {
-            let enc = self.encode(parts, terms, clear, view)?;
+            let enc = self.encode(parts, terms, clear, view, false)?;
             self.queue.submit(Some(enc.finish()));
             Ok(())
+        }
+
+        /// As `draw_parts_terms_into`, but keeps the depth (and with 4 samples the multisampled
+        /// colour, unresolved) for a later pass on the same device, such as
+        /// [`crate::sprite_render::DepthSpriteRenderer`]: that pass loads both and, with 4
+        /// samples, resolves into `view`. With 4 samples `view` holds nothing until that pass
+        /// runs (it resolves with no sprite too). The returned [`SceneDepth`] borrows the
+        /// renderer, so it cannot be resized or change its samples while the depth is in use
+        ///
+        /// # Errors
+        ///
+        /// As `draw_parts_terms_into`
+        pub fn draw_parts_terms_keep_depth_into(
+            &self,
+            parts: &[ToonPart<'_>],
+            terms: &[ToonTerms<'_>],
+            clear: [f32; 4],
+            view: &wgpu::TextureView,
+        ) -> Result<SceneDepth<'_>, RenderError> {
+            let enc = self.encode(parts, terms, clear, view, true)?;
+            self.queue.submit(Some(enc.finish()));
+            let views = self
+                .kept
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .targets
+                .as_ref()
+                .map(|t| (t.depth.1.clone(), t.msaa.as_ref().map(|m| m.1.clone())));
+            let (depth, msaa) =
+                views.ok_or_else(|| RenderError::BadMesh("no target after a draw".into()))?;
+            Ok(SceneDepth {
+                depth,
+                msaa,
+                samples: self.samples,
+                format: self.format,
+                width: self.width,
+                height: self.height,
+                _renderer: std::marker::PhantomData,
+            })
         }
 
         #[allow(clippy::too_many_lines)]
@@ -1897,6 +1983,7 @@ mod gpu {
             terms: &[ToonTerms<'_>],
             clear: [f32; 4],
             tview: &wgpu::TextureView,
+            keep: bool,
         ) -> Result<wgpu::CommandEncoder, RenderError> {
             if parts.is_empty() {
                 return Err(RenderError::BadMesh("no part to draw".into()));
@@ -2225,12 +2312,18 @@ mod gpu {
                 let [r, g, b, a] = clear.map(f64::from);
                 let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("vrm toon"),
+                    // keep: the later pass loads the depth and the multisampled colour and
+                    // resolves; otherwise this pass resolves and discards both
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                         view: msaa.as_ref().unwrap_or(tview),
-                        resolve_target: msaa.as_ref().map(|_| tview),
+                        resolve_target: if keep {
+                            None
+                        } else {
+                            msaa.as_ref().map(|_| tview)
+                        },
                         ops: wgpu::Operations {
                             load: wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a }),
-                            store: if msaa.is_some() {
+                            store: if msaa.is_some() && !keep {
                                 wgpu::StoreOp::Discard
                             } else {
                                 wgpu::StoreOp::Store
@@ -2241,7 +2334,11 @@ mod gpu {
                         view: &dview,
                         depth_ops: Some(wgpu::Operations {
                             load: wgpu::LoadOp::Clear(1.0),
-                            store: wgpu::StoreOp::Discard,
+                            store: if keep {
+                                wgpu::StoreOp::Store
+                            } else {
+                                wgpu::StoreOp::Discard
+                            },
                         }),
                         stencil_ops: None,
                     }),

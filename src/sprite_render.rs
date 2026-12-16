@@ -826,6 +826,582 @@ fn render_with_wgsl(
     Ok(out)
 }
 
+/// The four world-space corners of a [`Sprite3D`] seen from `camera`, in the order
+/// (-x, -y), (+x, -y), (-x, +y), (+x, +y) of the quad (texture u 0 at -x, v 0 at +y).
+///
+/// The facing normal is `normalize(lerp(n0, n1, billboard_bias))`, where `n0` is the world
+/// plane's normal `+Z` flipped to `-Z` when the camera is behind that plane, and `n1` is the
+/// horizontal direction from the sprite to the camera (`n0` when it is shorter than 1e-6).
+/// Up is world `+Y`; right is `normalize(cross(up, n))`. Both normals are horizontal, so the
+/// quad stays upright and the interpolation never passes through zero length.
+///
+/// `None` for a non-finite position, size or camera, a size that is not positive, or a bias
+/// outside `0..=1`.
+#[must_use]
+pub fn billboard_corners(sprite: &Sprite3D, camera: [f32; 3]) -> Option<[[f32; 3]; 4]> {
+    let p = sprite.position.0;
+    let b = sprite.billboard_bias;
+    let finite = p.is_finite() && camera.iter().all(|c| c.is_finite()) && sprite.size.is_finite();
+    if !finite || sprite.size <= 0.0 || !(0.0..=1.0).contains(&b) {
+        return None;
+    }
+    let to_cam = [camera[0] - p.x, camera[1] - p.y, camera[2] - p.z];
+    let n0 = if to_cam[2] < 0.0 {
+        [0.0, 0.0, -1.0]
+    } else {
+        [0.0, 0.0, 1.0]
+    };
+    let flat = to_cam[0].hypot(to_cam[2]);
+    let n1 = if flat < 1e-6 {
+        n0
+    } else {
+        [to_cam[0] / flat, 0.0, to_cam[2] / flat]
+    };
+    let mixed = [
+        n0[0].mul_add(1.0 - b, n1[0] * b),
+        0.0,
+        n0[2].mul_add(1.0 - b, n1[2] * b),
+    ];
+    let len = mixed[0].hypot(mixed[2]);
+    let n = if len < 1e-6 {
+        n0
+    } else {
+        [mixed[0] / len, 0.0, mixed[2] / len]
+    };
+    // cross((0, 1, 0), n) = (n.z, 0, -n.x), of length 1 because n is a horizontal unit vector
+    let right = [n[2], 0.0, -n[0]];
+    let h = sprite.size * 0.5;
+    let corner = |sx: f32, sy: f32| {
+        [
+            (sx * h).mul_add(right[0], p.x),
+            sy.mul_add(h, p.y),
+            (sx * h).mul_add(right[2], p.z),
+        ]
+    };
+    Some([
+        corner(-1.0, -1.0),
+        corner(1.0, -1.0),
+        corner(-1.0, 1.0),
+        corner(1.0, 1.0),
+    ])
+}
+
+/// The shader of [`DepthSpriteRenderer`]: quads whose corners the CPU placed
+/// ([`billboard_corners`]), the scene's `view_proj`, a nearest-sampled atlas times the tint.
+/// `fs_cutout` discards alpha below 0.5 (and the pipeline writes depth); `fs_blend` keeps every
+/// alpha (and the pipeline does not write depth)
+#[must_use]
+pub const fn depth_sprite_wgsl() -> &'static str {
+    r"
+struct Frame {
+    view_proj: mat4x4<f32>,
+};
+
+@group(0) @binding(0) var<uniform> frame: Frame;
+@group(1) @binding(0) var atlas: texture_2d<f32>;
+@group(1) @binding(1) var atlas_sampler: sampler;
+
+struct VsIn {
+    @location(0) pos: vec3<f32>,
+    @location(1) uv: vec2<f32>,
+    @location(2) tint: vec4<f32>,
+};
+
+struct VsOut {
+    @builtin(position) clip_pos: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+    @location(1) tint: vec4<f32>,
+};
+
+@vertex
+fn vs_main(v: VsIn) -> VsOut {
+    var out: VsOut;
+    out.clip_pos = frame.view_proj * vec4<f32>(v.pos, 1.0);
+    out.uv = v.uv;
+    out.tint = v.tint;
+    return out;
+}
+
+@fragment
+fn fs_cutout(in: VsOut) -> @location(0) vec4<f32> {
+    let c = textureSample(atlas, atlas_sampler, in.uv) * in.tint;
+    if (c.a < 0.5) {
+        discard;
+    }
+    return c;
+}
+
+@fragment
+fn fs_blend(in: VsOut) -> @location(0) vec4<f32> {
+    return textureSample(atlas, atlas_sampler, in.uv) * in.tint;
+}
+"
+}
+
+/// Why [`DepthSpriteRenderer`] refused a draw
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum DepthSpriteError {
+    /// A sample count other than 1 or 4
+    BadSamples(u32),
+    /// The renderer and the kept scene differ in samples per pixel
+    SampleCountMismatch {
+        /// The renderer's samples
+        renderer: u32,
+        /// The scene's samples
+        scene: u32,
+    },
+    /// The renderer and the kept scene differ in colour format
+    FormatMismatch,
+    /// A non-finite `view_proj` or camera
+    BadCamera,
+    /// A sprite [`billboard_corners`] refuses, or a non-finite tint
+    BadSprite {
+        /// The sprite's index in the list
+        index: usize,
+    },
+    /// A sprite whose mode is not `Unlit` (this renderer does no lighting)
+    UnsupportedMode {
+        /// The sprite's index in the list
+        index: usize,
+    },
+    /// A sprite whose `texture_id` names no atlas in the list
+    NoAtlas {
+        /// The sprite's index in the list
+        index: usize,
+        /// Its `texture_id`
+        texture_id: u32,
+    },
+    /// An atlas of zero size, too large, or with the wrong number of bytes
+    BadAtlas(String),
+}
+
+impl std::fmt::Display for DepthSpriteError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::BadSamples(n) => write!(f, "{n} samples, 1 or 4"),
+            Self::SampleCountMismatch { renderer, scene } => write!(
+                f,
+                "the sprite renderer draws {renderer} samples, the scene has {scene}"
+            ),
+            Self::FormatMismatch => {
+                f.write_str("the sprite renderer and the scene differ in format")
+            }
+            Self::BadCamera => f.write_str("a non-finite view_proj or camera"),
+            Self::BadSprite { index } => {
+                write!(f, "sprite {index}: bad position, size, bias or tint")
+            }
+            Self::UnsupportedMode { index } => {
+                write!(f, "sprite {index}: only Unlit sprites are drawn here")
+            }
+            Self::NoAtlas { index, texture_id } => {
+                write!(f, "sprite {index}: no atlas {texture_id}")
+            }
+            Self::BadAtlas(e) => write!(f, "bad atlas: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for DepthSpriteError {}
+
+/// The order sprites are drawn in: cutout sprites (tint alpha 1), then blended ones (tint alpha
+/// below 1), each group back to front by the squared distance from the camera to the sprite's
+/// position, ties by index. Returns `(index, blended)` pairs
+#[must_use]
+pub fn depth_sprite_order(sprites: &[Sprite3D], camera: [f32; 3]) -> Vec<(usize, bool)> {
+    let key = |s: &Sprite3D| {
+        let p = s.position.0;
+        let d = [camera[0] - p.x, camera[1] - p.y, camera[2] - p.z];
+        d[2].mul_add(d[2], d[0].mul_add(d[0], d[1] * d[1]))
+    };
+    let mut order: Vec<(usize, bool)> = sprites
+        .iter()
+        .enumerate()
+        .map(|(i, s)| (i, s.tint.a < 1.0))
+        .collect();
+    order.sort_by(|&(a, ba), &(b, bb)| {
+        ba.cmp(&bb)
+            .then(key(&sprites[b]).total_cmp(&key(&sprites[a])))
+            .then(a.cmp(&b))
+    });
+    order
+}
+
+#[cfg(feature = "gpu")]
+pub use depth_gpu::{DepthSpriteRenderer, SpriteAtlas};
+
+#[cfg(feature = "gpu")]
+mod depth_gpu {
+    use super::{billboard_corners, depth_sprite_order, depth_sprite_wgsl, DepthSpriteError};
+    use crate::hd2d_postfx::{Sprite3D, SpriteMode};
+    use crate::vrm_render::SceneDepth;
+    use wgpu::util::DeviceExt;
+
+    const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+    /// pos (3) + uv (2) + tint (4) floats
+    const VERTEX_FLOATS: usize = 9;
+
+    /// An image sprites sample, made by [`DepthSpriteRenderer::atlas`]
+    pub struct SpriteAtlas {
+        bind: wgpu::BindGroup,
+    }
+
+    /// Draws [`Sprite3D`] quads into a scene a
+    /// [`crate::vrm_render::ToonRenderer::draw_parts_terms_keep_depth_into`] kept, on the same
+    /// device: they are depth-tested against the 3D parts (and each other), with the scene's
+    /// samples per pixel, and with 4 samples this pass resolves the image
+    pub struct DepthSpriteRenderer {
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        format: wgpu::TextureFormat,
+        samples: u32,
+        cutout: wgpu::RenderPipeline,
+        blend: wgpu::RenderPipeline,
+        frame_layout: wgpu::BindGroupLayout,
+        atlas_layout: wgpu::BindGroupLayout,
+        sampler: wgpu::Sampler,
+    }
+
+    impl DepthSpriteRenderer {
+        /// A renderer on the 3D renderer's device and queue, for images of `format` drawn with
+        /// `samples` per pixel (the same as the 3D renderer's)
+        ///
+        /// # Errors
+        ///
+        /// [`DepthSpriteError::BadSamples`] for a count other than 1 or 4
+        #[allow(clippy::too_many_lines)]
+        pub fn new(
+            device: wgpu::Device,
+            queue: wgpu::Queue,
+            format: wgpu::TextureFormat,
+            samples: u32,
+        ) -> Result<Self, DepthSpriteError> {
+            if samples != 1 && samples != 4 {
+                return Err(DepthSpriteError::BadSamples(samples));
+            }
+            let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("depth sprite"),
+                source: wgpu::ShaderSource::Wgsl(depth_sprite_wgsl().into()),
+            });
+            let frame_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("depth sprite frame"),
+                entries: &[wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                }],
+            });
+            let atlas_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("depth sprite atlas"),
+                entries: &[
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 1,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                        count: None,
+                    },
+                ],
+            });
+            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("depth sprite"),
+                bind_group_layouts: &[&frame_layout, &atlas_layout],
+                push_constant_ranges: &[],
+            });
+            let pipeline = |entry: &str, write_depth: bool| {
+                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some(entry),
+                    layout: Some(&layout),
+                    vertex: wgpu::VertexState {
+                        module: &shader,
+                        entry_point: Some("vs_main"),
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        buffers: &[wgpu::VertexBufferLayout {
+                            array_stride: (VERTEX_FLOATS * 4) as u64,
+                            step_mode: wgpu::VertexStepMode::Vertex,
+                            attributes: &wgpu::vertex_attr_array![
+                                0 => Float32x3, 1 => Float32x2, 2 => Float32x4
+                            ],
+                        }],
+                    },
+                    fragment: Some(wgpu::FragmentState {
+                        module: &shader,
+                        entry_point: Some(entry),
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format,
+                            blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
+                    }),
+                    primitive: wgpu::PrimitiveState {
+                        topology: wgpu::PrimitiveTopology::TriangleList,
+                        cull_mode: None,
+                        ..Default::default()
+                    },
+                    depth_stencil: Some(wgpu::DepthStencilState {
+                        format: DEPTH,
+                        depth_write_enabled: write_depth,
+                        depth_compare: wgpu::CompareFunction::Less,
+                        stencil: wgpu::StencilState::default(),
+                        bias: wgpu::DepthBiasState::default(),
+                    }),
+                    multisample: wgpu::MultisampleState {
+                        count: samples,
+                        mask: !0,
+                        alpha_to_coverage_enabled: false,
+                    },
+                    multiview: None,
+                    cache: None,
+                })
+            };
+            let cutout = pipeline("fs_cutout", true);
+            let blend = pipeline("fs_blend", false);
+            let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("depth sprite nearest"),
+                address_mode_u: wgpu::AddressMode::ClampToEdge,
+                address_mode_v: wgpu::AddressMode::ClampToEdge,
+                mag_filter: wgpu::FilterMode::Nearest,
+                min_filter: wgpu::FilterMode::Nearest,
+                ..Default::default()
+            });
+            Ok(Self {
+                device,
+                queue,
+                format,
+                samples,
+                cutout,
+                blend,
+                frame_layout,
+                atlas_layout,
+                sampler,
+            })
+        }
+
+        /// Uploads a `width` x `height` RGBA8 image (rows top first) for sprites to sample
+        ///
+        /// # Errors
+        ///
+        /// [`DepthSpriteError::BadAtlas`] for a zero size, one past the device's limit, or a
+        /// byte count other than `width * height * 4`
+        pub fn atlas(
+            &self,
+            width: u32,
+            height: u32,
+            rgba: &[u8],
+        ) -> Result<SpriteAtlas, DepthSpriteError> {
+            let max = self.device.limits().max_texture_dimension_2d;
+            if width == 0 || height == 0 || width > max || height > max {
+                return Err(DepthSpriteError::BadAtlas(format!("{width} x {height}")));
+            }
+            let want = u64::from(width) * u64::from(height) * 4;
+            if u64::try_from(rgba.len()).ok() != Some(want) {
+                return Err(DepthSpriteError::BadAtlas(format!(
+                    "{} bytes for {width} x {height}",
+                    rgba.len()
+                )));
+            }
+            let size = wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            };
+            let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("depth sprite atlas"),
+                size,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            self.queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &texture,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                rgba,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(width * 4),
+                    rows_per_image: Some(height),
+                },
+                size,
+            );
+            let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+            let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("depth sprite atlas"),
+                layout: &self.atlas_layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::Sampler(&self.sampler),
+                    },
+                ],
+            });
+            Ok(SpriteAtlas { bind })
+        }
+
+        /// Draws `sprites` into the kept `scene` and `view` (the view the scene was drawn
+        /// into), with the scene's `view_proj` (column-major, as `ToonParams::view_proj`) and
+        /// the camera's world position. Order: [`depth_sprite_order`]. Cutout sprites (tint
+        /// alpha 1) discard texels below alpha 0.5 and write depth; blended ones (tint alpha
+        /// below 1) write no depth. With 4 samples the pass resolves into `view`, with no
+        /// sprite too
+        ///
+        /// # Errors
+        ///
+        /// [`DepthSpriteError::SampleCountMismatch`] / [`DepthSpriteError::FormatMismatch`]
+        /// when the scene was drawn otherwise, [`DepthSpriteError::BadCamera`],
+        /// [`DepthSpriteError::BadSprite`], [`DepthSpriteError::UnsupportedMode`],
+        /// [`DepthSpriteError::NoAtlas`]; nothing is drawn then
+        #[allow(clippy::too_many_lines)]
+        pub fn draw(
+            &self,
+            scene: &SceneDepth<'_>,
+            view_proj: [f32; 16],
+            camera: [f32; 3],
+            sprites: &[Sprite3D],
+            atlases: &[&SpriteAtlas],
+            view: &wgpu::TextureView,
+        ) -> Result<(), DepthSpriteError> {
+            if scene.samples() != self.samples {
+                return Err(DepthSpriteError::SampleCountMismatch {
+                    renderer: self.samples,
+                    scene: scene.samples(),
+                });
+            }
+            if scene.format() != self.format {
+                return Err(DepthSpriteError::FormatMismatch);
+            }
+            if !view_proj.iter().chain(camera.iter()).all(|x| x.is_finite()) {
+                return Err(DepthSpriteError::BadCamera);
+            }
+            let order = depth_sprite_order(sprites, camera);
+            let mut vertices: Vec<f32> = Vec::with_capacity(sprites.len() * 6 * VERTEX_FLOATS);
+            let mut draws: Vec<(usize, bool)> = Vec::with_capacity(sprites.len());
+            for &(index, blended) in &order {
+                let s = &sprites[index];
+                if s.mode != SpriteMode::Unlit {
+                    return Err(DepthSpriteError::UnsupportedMode { index });
+                }
+                let atlas = usize::try_from(s.texture_id)
+                    .ok()
+                    .filter(|&a| a < atlases.len());
+                let Some(atlas) = atlas else {
+                    return Err(DepthSpriteError::NoAtlas {
+                        index,
+                        texture_id: s.texture_id,
+                    });
+                };
+                let tint = [s.tint.r, s.tint.g, s.tint.b, s.tint.a];
+                if !tint.iter().all(|t| t.is_finite()) {
+                    return Err(DepthSpriteError::BadSprite { index });
+                }
+                let c =
+                    billboard_corners(s, camera).ok_or(DepthSpriteError::BadSprite { index })?;
+                let uv = [[0.0, 1.0], [1.0, 1.0], [0.0, 0.0], [1.0, 0.0]];
+                for k in [0usize, 1, 2, 2, 1, 3] {
+                    vertices.extend_from_slice(&c[k]);
+                    vertices.extend_from_slice(&uv[k]);
+                    vertices.extend_from_slice(&tint);
+                }
+                draws.push((atlas, blended));
+            }
+            let frame = self
+                .device
+                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("depth sprite frame"),
+                    contents: bytemuck::cast_slice(&view_proj),
+                    usage: wgpu::BufferUsages::UNIFORM,
+                });
+            let frame_bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("depth sprite frame"),
+                layout: &self.frame_layout,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: frame.as_entire_binding(),
+                }],
+            });
+            let vbuf = (!vertices.is_empty()).then(|| {
+                self.device
+                    .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                        label: Some("depth sprite vertices"),
+                        contents: bytemuck::cast_slice(&vertices),
+                        usage: wgpu::BufferUsages::VERTEX,
+                    })
+            });
+            let mut enc = self
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("depth sprite"),
+                });
+            {
+                let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("depth sprite"),
+                    // with 4 samples: load the kept multisampled colour and resolve into the
+                    // view here; with 1: load the view itself
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: scene.msaa().unwrap_or(view),
+                        resolve_target: scene.msaa().map(|_| view),
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Load,
+                            store: if scene.msaa().is_some() {
+                                wgpu::StoreOp::Discard
+                            } else {
+                                wgpu::StoreOp::Store
+                            },
+                        },
+                    })],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: scene.depth(),
+                        depth_ops: Some(wgpu::Operations {
+                            load: wgpu::LoadOp::Load,
+                            store: wgpu::StoreOp::Discard,
+                        }),
+                        stencil_ops: None,
+                    }),
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                });
+                if let Some(vbuf) = &vbuf {
+                    pass.set_bind_group(0, &frame_bind, &[]);
+                    pass.set_vertex_buffer(0, vbuf.slice(..));
+                    for (k, &(atlas, blended)) in draws.iter().enumerate() {
+                        pass.set_pipeline(if blended { &self.blend } else { &self.cutout });
+                        pass.set_bind_group(1, &atlases[atlas].bind, &[]);
+                        let first = u32::try_from(k * 6).unwrap_or(u32::MAX);
+                        pass.draw(first..first.saturating_add(6), 0..1);
+                    }
+                }
+            }
+            self.queue.submit(Some(enc.finish()));
+            Ok(())
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -839,6 +1415,19 @@ mod tests {
             bytes.extend_from_slice(&[255, 0, 0, 255]);
         }
         (bytes, 4, 4)
+    }
+
+    #[test]
+    fn depth_sprite_wgsl_parses_with_naga() {
+        let m = naga::front::wgsl::parse_str(depth_sprite_wgsl()).expect("parse");
+        naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::all(),
+        )
+        .validate(&m)
+        .expect("validate");
+        let entries: Vec<&str> = m.entry_points.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(entries, ["vs_main", "fs_cutout", "fs_blend"]);
     }
 
     #[test]
