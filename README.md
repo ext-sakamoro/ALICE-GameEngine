@@ -1050,6 +1050,7 @@ while !script.is_done() { script.step(&mut ctx); }
 | gpu | 521 | 10 | wgpu Device/Queue/Surface, render_mesh(), create_texture_rgba8() |
 | ability | 501 | 16 | Gameplay Ability System: attributes, effects, cooldowns, modifiers |
 | battle | 950 | 19 | Turn-based runner, Battler/Party/BattleAction, Attack/Defend/Flee/UseAbility/Move, BattleAi trait + RandomAi, speed-ordered execution, GridCell + Chebyshev attack range |
+| tactics_grid | 301 | 9 | Movement range on a board that advances row by row: integer terrain costs, blocked cells, reachable cells and paths within a budget, ties broken by the smallest (y, x) parent |
 | action_combat | 600 | 14 | 3D action combat — Hitbox/Hurtbox (sphere+capsule), resolve_hits, ComboSystem with input window, LockOn (cone), HitStop |
 | hd2d_postfx | 320 | 11 | Sprite3D billboard + WGSL templates (hd2d_sprite/ssgi/smaa), naga-validated |
 | shader | 439 | 15 | ShaderCache, 5 built-in WGSL shaders |

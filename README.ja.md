@@ -413,6 +413,7 @@ let target = lock.acquire(Vec3::ZERO, Vec3::new(0.0, 0.0, 1.0), &cands);
 | gpu | 521 | 10 | wgpu Device/Queue/Surface、render_mesh()、テクスチャアップロード |
 | ability | 501 | 16 | ゲームプレイアビリティシステム (UE5 GAS風): 属性、エフェクト、クールダウン |
 | battle | 950 | 19 | ターン制バトルランナー、Battler/Party/BattleAction (Attack/Defend/Flee/UseAbility/Move)、BattleAi trait + RandomAi、速度順実行、**GridCell** + Chebyshev 攻撃射程 |
+| tactics_grid | 301 | 9 | 1 行ずつ前へ進む盤の移動範囲 (整数の地形 cost、通れない cell、予算内の到達 cell と経路、同じ cost の時の親は (y, x) が最小の隣) |
 | action_combat | 600 | 14 | 3D アクション戦闘 — Hitbox/Hurtbox (sphere+capsule)、resolve_hits、ComboSystem 入力ウィンドウ、LockOn (cone)、HitStop |
 | hd2d_postfx | 320 | 11 | Sprite3D billboard + WGSL シェーダ (hd2d_sprite/ssgi/smaa)、naga validated |
 | shader | 439 | 15 | ShaderCache、5つのビルトインWGSLシェーダー |
