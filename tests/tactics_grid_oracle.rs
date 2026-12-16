@@ -326,6 +326,59 @@ fn path_follows_parents_back_to_start() {
     );
 }
 
+/// The tree of parents is whole on every board: each reachable cell's parent is reachable too, and
+/// the path to it runs from the start by neighbour steps whose entry costs add up to the cost that
+/// Bellman-Ford (this file) gives. So `ParentNotReached` never comes out of a real board.
+#[test]
+fn every_reachable_cell_has_a_whole_path() {
+    let mut rng = Lcg(0x7061_7468);
+    let mut paths = 0usize;
+    let mut longest = 0usize;
+    for round in 0..200 {
+        let w = 1 + (rng.next() % 7) as usize;
+        let h = 1 + (rng.next() % 8) as usize;
+        let mut b = random_board(&mut rng, w, h, round % 2 == 0);
+        let start = start_cell(&mut rng, &mut b);
+        let budget = rng.next() % 16;
+        let g = b.grid();
+        let from = GridCell::new(start.0, start.1);
+        let want = bellman_ford(&b, start, budget);
+        let reach = g.reachable(from, budget).unwrap();
+        assert_eq!(as_map(&reach), want, "round {round}");
+        for r in &reach {
+            let cell = (r.cell.x, r.cell.y);
+            match r.parent {
+                None => assert_eq!(cell, start, "round {round}: only the start has no parent"),
+                Some(p) => assert!(
+                    want.contains_key(&(p.x, p.y)),
+                    "round {round}: parent of {cell:?} is not reachable"
+                ),
+            }
+            let path = g.path(from, budget, r.cell).unwrap().unwrap();
+            assert_eq!(path.first(), Some(&from), "round {round}");
+            assert_eq!(path.last(), Some(&r.cell), "round {round}");
+            let mut sum = 0;
+            for s in path.windows(2) {
+                assert!(
+                    Board::neighbours(s[0].x, s[0].y).contains(&(s[1].x, s[1].y)),
+                    "round {round}: {:?} to {:?} is not one step",
+                    s[0],
+                    s[1]
+                );
+                sum += u32::from(b.at(s[1].x, s[1].y).unwrap());
+            }
+            assert_eq!(
+                sum, want[&cell],
+                "round {round}: cost of the path to {cell:?}"
+            );
+            paths += 1;
+            longest = longest.max(path.len());
+        }
+    }
+    assert!(paths >= 1000, "only {paths} paths compared");
+    assert!(longest >= 6, "longest path has only {longest} cells");
+}
+
 #[test]
 fn advancing_drops_the_back_row_and_keeps_world_coordinates() {
     let mut g = TacticsGrid::new(2, 3, 0).unwrap();
