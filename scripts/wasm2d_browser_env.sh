@@ -24,9 +24,17 @@ if [[ "$(uname -s)" != Linux ]]; then
   exit 1
 fi
 if [[ "$(uname -m)" == x86_64 ]]; then
-  # the chromedriver of the installed Chrome, from Chrome for Testing
+  # the chromedriver of the installed Chrome's build, from Chrome for Testing: not every patch of a build is published
+  # there (the runner image had Chrome 159.0.8154.58, the first driver of that build is .59), and a driver drives every
+  # patch of its build (major.minor.build)
   chrome="$(command -v google-chrome)"
-  version="$("$chrome" --version | awk '{print $NF}')"
+  installed="$("$chrome" --version | grep -oE '[0-9]+(\.[0-9]+){3}')"
+  version="$(curl -sSfL "https://googlechromelabs.github.io/chrome-for-testing/LATEST_RELEASE_${installed%.*}")"
+  if [[ "${version%.*}" != "${installed%.*}" ]]; then
+    echo "wasm2d: no chromedriver of Chrome $installed's build, got '$version'" >&2
+    exit 1
+  fi
+  echo "wasm2d: Chrome $installed, chromedriver $version" >&2
   drivers="$cache_root/chromedriver/$version"
   driver="$drivers/chromedriver-linux64/chromedriver"
   if [[ ! -x "$driver" ]]; then
