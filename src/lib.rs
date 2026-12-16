@@ -131,6 +131,7 @@ pub mod soft_body;
 pub mod sprite_anim;
 #[cfg(feature = "gpu")]
 pub mod sprite_render;
+pub mod tactics_grid;
 pub mod text;
 pub mod texture;
 pub mod theme;
