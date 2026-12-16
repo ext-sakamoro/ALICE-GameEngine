@@ -159,6 +159,12 @@ pub mod vrm_occlusion;
 pub mod gpu;
 
 #[cfg(feature = "gpu")]
+mod host_read;
+
+#[cfg(feature = "gpu")]
+pub mod scene_image;
+
+#[cfg(feature = "gpu")]
 pub mod renderer;
 
 #[cfg(feature = "gpu")]

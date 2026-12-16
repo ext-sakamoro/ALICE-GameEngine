@@ -1,0 +1,35 @@
+name: scene image mutants
+
+# 10 rebuilds of the crate, so only when a file the drawing goes through changes
+on:
+  push:
+    branches: [main, "ci/**"]
+    paths:
+      - src/scene_image.rs
+      - src/host_read.rs
+      - src/sprite_render.rs
+      - src/vrm_render.rs
+      - tests/scene_image.rs
+      - scripts/scene_image_mutants.py
+      - .github/workflows/scene-image-mutants.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mutants:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      # lavapipe (Mesa's software Vulkan) is the adapter wgpu picks on a runner without a GPU
+      - name: Install Mesa Vulkan (lavapipe)
+        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
+      - name: The images and what was compared
+        run: |
+          set -o pipefail
+          cargo test --features gpu --test scene_image -- --include-ignored --nocapture 2>&1 | python3 scripts/min_passed.py --no-ignored scene_image=6
+      - name: Mutants
+        run: python3 scripts/scene_image_mutants.py
