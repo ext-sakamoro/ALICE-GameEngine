@@ -14,6 +14,8 @@
 //! - refused: bias outside 0..=1, size 0, a non-finite position;
 //! - order: cutout sprites first, blended after, each far to near, ties by index.
 
+#![cfg(feature = "gpu")]
+
 use alice_game_engine::hd2d_postfx::Sprite3D;
 use alice_game_engine::math::{Color, Vec3};
 use alice_game_engine::sprite_render::{billboard_corners, depth_sprite_order};
