@@ -193,12 +193,12 @@ fn start_cell(rng: &mut Lcg, b: &mut Board) -> (i32, i32) {
 fn reachable_matches_brute_force_up_to_5x5() {
     let mut rng = Lcg(0x5eed_0001);
     let (mut compared, mut fr, mut mi, mut wr, mut nodes) = (0usize, 0, 0, 0, 0u64);
-    for case in 0..400 {
+    for case in 0..2000 {
         let w = 1 + case % 5;
         let h = 1 + (case / 5) % 5;
         let mut b = random_board(&mut rng, w, h, false);
         let s = start_cell(&mut rng, &mut b);
-        let budget = rng.next() % 11;
+        let budget = rng.next() % 15;
         let want = brute_force(&b, s, budget, &mut nodes);
         let got = as_map(&b.grid().reachable(GridCell::new(s.0, s.1), budget).unwrap());
         let (a, c, d) = compare(&got, &want);
@@ -208,7 +208,7 @@ fn reachable_matches_brute_force_up_to_5x5() {
         compared += want.len();
     }
     eprintln!("brute force: cells compared {compared}, false reach {fr}, missed {mi}, wrong cost {wr}, dfs nodes {nodes}");
-    assert!(compared > 2000, "too few cells compared: {compared}");
+    assert!(compared > 8000, "too few cells compared: {compared}");
     assert_eq!((fr, mi, wr), (0, 0, 0));
 }
 
