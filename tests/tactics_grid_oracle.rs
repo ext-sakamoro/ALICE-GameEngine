@@ -245,7 +245,13 @@ fn reachable_and_parent_match_bellman_ford() {
         let h = 1 + (case / 14) % 14;
         let mut b = random_board(&mut rng, w, h, case % 3 == 0);
         let s = start_cell(&mut rng, &mut b);
-        let budget = rng.next() % 25;
+        // Every fourth board has no budget limit, so a blocked cell (cost 65535) would be
+        // reachable if the search entered it.
+        let budget = if case % 4 == 1 {
+            u32::MAX
+        } else {
+            rng.next() % 25
+        };
         let want = bellman_ford(&b, s, budget);
         let reach = b.grid().reachable(GridCell::new(s.0, s.1), budget).unwrap();
         let got = as_map(&reach);
@@ -404,4 +410,20 @@ fn large_costs_do_not_overflow() {
     assert_eq!(r.len(), w as usize);
     let last = r.iter().find(|e| e.cell.x == w as i32 - 1).unwrap();
     assert_eq!(last.cost, (w - 1) * u32::from(BLOCKED - 1));
+}
+
+#[test]
+fn blocked_cells_are_never_entered_even_with_a_huge_budget() {
+    // 3×1 corridor with the middle blocked: the far end is unreachable at any budget.
+    let b = Board {
+        w: 3,
+        h: 1,
+        y0: 0,
+        cost: vec![1, BLOCKED, 1],
+    };
+    let r = b.grid().reachable(GridCell::new(0, 0), u32::MAX).unwrap();
+    assert_eq!(
+        r.iter().map(|e| e.cell).collect::<Vec<_>>(),
+        vec![GridCell::new(0, 0)]
+    );
 }
