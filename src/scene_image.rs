@@ -4,9 +4,16 @@
 //! ([`crate::vrm_render::ToonPart`]), the sprites ([`crate::hd2d_postfx::Sprite3D`], whose
 //! `texture_id` is an id [`SceneImageRenderer::add_image`] returned) and a camera, and returns
 //! the image as RGBA8 rows, top row first. 4 samples per pixel, colours written as given (no sRGB
-//! conversion), the sprites depth-tested against the parts and each other. An error the device
-//! reports comes back as [`SceneImageError::Device`], never as a panic of the uncaptured-error
-//! handler. The caller needs no wgpu type.
+//! conversion), the sprites depth-tested against the parts and each other. The caller needs no
+//! wgpu type.
+//!
+//! # Device errors
+//!
+//! A validation or out-of-memory error comes back as [`SceneImageError::Device`], not as a panic
+//! of the uncaptured-error handler. After the device has reported its loss, every later call
+//! returns that loss without touching the device. The call during which the driver reports the
+//! loss is not covered: wgpu 25 handles it inside its own submit and wait, where it can panic or
+//! block.
 
 use crate::hd2d_postfx::Sprite3D;
 use crate::host_read::before_host_read;
@@ -84,7 +91,8 @@ pub enum SceneImageError {
     Render(RenderError),
     /// An image or a sprite the sprite pass refuses
     Sprite(DepthSpriteError),
-    /// An error the device reported (validation, out of memory, lost)
+    /// A validation or out-of-memory error, or a loss the device reported (see the module's
+    /// section on device errors for the loss that is not returned)
     Device(String),
 }
 
@@ -130,20 +138,28 @@ pub struct SceneImageRenderer {
     height: u32,
 }
 
-/// Runs `f` and returns its result, or the error the device reported meanwhile
+/// The loss the device has reported
+fn loss(lost: &Mutex<Option<String>>) -> Option<String> {
+    lost.lock().unwrap_or_else(PoisonError::into_inner).clone()
+}
+
+/// Runs `f` and returns its result, or the error the device reported meanwhile. `f` does not run
+/// on a device already reported lost
 fn checked<T>(
     device: &wgpu::Device,
     lost: &Mutex<Option<String>>,
     f: impl FnOnce() -> Result<T, SceneImageError>,
 ) -> Result<T, SceneImageError> {
+    if let Some(e) = loss(lost) {
+        return Err(SceneImageError::Device(e));
+    }
     device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
     device.push_error_scope(wgpu::ErrorFilter::Validation);
     let out = f();
     let validation = pollster::block_on(device.pop_error_scope());
     let memory = pollster::block_on(device.pop_error_scope());
     let reported = validation.or(memory).map(|e| e.to_string());
-    let lost = lost.lock().unwrap_or_else(PoisonError::into_inner).clone();
-    match lost.or(reported) {
+    match loss(lost).or(reported) {
         Some(e) => Err(SceneImageError::Device(e)),
         None => out,
     }
@@ -281,7 +297,7 @@ impl SceneImageRenderer {
             })
             .collect();
         let images: Vec<&SpriteAtlas> = self.images.iter().collect();
-        checked(&self.device, &self.lost, || {
+        let pass = checked(&self.device, &self.lost, || {
             let scene =
                 self.toon
                     .draw_parts_terms_keep_depth_into(&seen, &[], clear, &self.view)?;
@@ -294,7 +310,11 @@ impl SceneImageRenderer {
                 &self.view,
             )?;
             wait(&self.device)
-        })?;
+        });
+        if matches!(pass, Err(SceneImageError::Device(_))) && loss(&self.lost).is_none() {
+            self.toon.forget_kept();
+        }
+        pass?;
         let drawn = Instant::now();
         let rgba = checked(&self.device, &self.lost, || self.read_back())?;
         Ok(SceneImage {
@@ -358,6 +378,7 @@ fn wait(device: &wgpu::Device) -> Result<(), SceneImageError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::vrm_render::ToonParams;
 
     /// A device that takes images up to 256 wide reports a validation error for 300: it is
     /// returned (the uncaptured-error handler would panic), and 200 works
@@ -372,5 +393,114 @@ mod tests {
         assert!(matches!(got, Some(SceneImageError::Device(_))), "{got:?}");
         let ok = SceneImageRenderer::with_limits(200, 70, small).err();
         assert!(ok.is_none(), "{ok:?}");
+    }
+
+    /// Once the loss is reported, the work of a call does not run and the call returns the loss
+    #[test]
+    #[ignore = "needs a working GPU adapter"]
+    fn scene_image_runs_nothing_on_a_lost_device() {
+        let r = SceneImageRenderer::new(8, 8).expect("renderer");
+        let mut runs = 0;
+        let mut call = || {
+            checked(&r.device, &r.lost, || {
+                runs += 1;
+                Ok(())
+            })
+        };
+        assert_eq!(call(), Ok(()));
+        *r.lost.lock().expect("lost") = Some("gone".into());
+        assert_eq!(call(), Err(SceneImageError::Device("gone".into())));
+        assert_eq!(runs, 1);
+    }
+
+    const CAMERA: SceneCamera = SceneCamera {
+        eye: Vec3::new(0.0, 1.0, 5.0),
+        target: Vec3::ZERO,
+        fov_y: 1.0,
+        near: 0.1,
+        far: 50.0,
+    };
+    const BLACK: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
+    /// A triangle facing the camera, larger than the view
+    const TRIANGLE: [[f32; 3]; 3] = [[-50.0, -50.0, 0.0], [50.0, -50.0, 0.0], [0.0, 50.0, 0.0]];
+
+    /// A part with `n` copies of the white triangle
+    fn draw_white(
+        r: &mut SceneImageRenderer,
+        n: usize,
+        sprites: &[Sprite3D],
+    ) -> Result<SceneImage, SceneImageError> {
+        let white = [1.0; 4];
+        let part = ToonPart {
+            positions: &TRIANGLE.repeat(n),
+            normals: &vec![[0.0, 0.0, 1.0]; 3 * n],
+            indices: &(0..).take(3 * n).collect::<Vec<u32>>(),
+            params: ToonParams {
+                view_proj: [0.0; 16],
+                base_color: white,
+                shade_color: white,
+                light_dir: [0.0, 0.0, 1.0],
+                shading_shift: 0.0,
+                shading_toony: 1.0,
+                clear: [0.0; 4],
+            },
+            paint: None,
+            outline: None,
+            surface: None,
+        };
+        r.draw(&CAMERA, BLACK, &[part], sprites)
+    }
+
+    /// The calls of the API on a destroyed device return errors, the first and the later ones
+    #[test]
+    #[ignore = "needs a working GPU adapter"]
+    fn scene_image_on_a_destroyed_device_is_an_error() {
+        let mut r = SceneImageRenderer::new(8, 8).expect("renderer");
+        let before = draw_white(&mut r, 1, &[]);
+        assert_eq!(before.expect("image").rgba, [255; 8 * 8 * 4]);
+        r.device.destroy();
+        for call in 0..2 {
+            let image = r.add_image(1, 1, &[255; 4]);
+            assert!(
+                matches!(image, Err(SceneImageError::Device(_))),
+                "{call}: {image:?}"
+            );
+            let drawn = draw_white(&mut r, 1, &[]);
+            assert!(
+                matches!(drawn, Err(SceneImageError::Device(_))),
+                "{call}: {drawn:?}"
+            );
+        }
+        assert!(loss(&r.lost).is_some());
+    }
+
+    /// A mesh or a set of sprites larger than the device's largest buffer is an error, and the
+    /// renderer still draws after it
+    #[test]
+    #[ignore = "needs a working GPU adapter"]
+    fn scene_image_with_too_large_a_buffer_is_an_error() {
+        let small = wgpu::Limits {
+            max_buffer_size: 64 * 1024,
+            ..wgpu::Limits::default()
+        };
+        let mut r = SceneImageRenderer::with_limits(8, 8, small).expect("renderer");
+        let image = r.add_image(1, 1, &[255; 4]).expect("image");
+        // 6 vertices of 9 floats each: 216 bytes a sprite, so 303 fit in 64 KiB
+        let sprite = Sprite3D::new(Vec3::ZERO, 1.0, image);
+        // 3 vertices of 9 floats each: 108 bytes a triangle, so 606 fit in 64 KiB
+        for (triangles, sprites, fits) in [
+            (1, 303, true),
+            (1, 304, false),
+            (606, 0, true),
+            (607, 0, false),
+            (1, 1, true),
+        ] {
+            let got = draw_white(&mut r, triangles, &vec![sprite.clone(); sprites]);
+            match got {
+                Ok(i) if fits => assert_eq!(i.rgba, [255; 8 * 8 * 4], "{triangles} {sprites}"),
+                Err(SceneImageError::Device(_)) if !fits => {}
+                got => panic!("{triangles} triangles, {sprites} sprites: {got:?}"),
+            }
+        }
     }
 }

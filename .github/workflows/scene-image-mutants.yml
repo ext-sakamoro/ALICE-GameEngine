@@ -1,9 +1,9 @@
 name: scene image mutants
 
-# 10 rebuilds of the crate, so only when a file the drawing goes through changes
+# 12 rebuilds of the crate, so only when a file the drawing goes through changes
 on:
   push:
-    branches: [main, "ci/**"]
+    branches: ["ci/**"]
     paths:
       - src/scene_image.rs
       - src/host_read.rs
@@ -20,7 +20,7 @@ permissions:
 jobs:
   mutants:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable

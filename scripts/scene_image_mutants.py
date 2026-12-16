@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Mutants of src/scene_image.rs; each must turn a test of tests/scene_image.rs or the device
-error test in the module red. Needs a GPU adapter (the tests are #[ignore]d without one). Run from
+error tests in the module red. Needs a GPU adapter (the tests are #[ignore]d without one). Run from
 the repository root:
     python3 scripts/scene_image_mutants.py
-The base run must pass 7 tests. A mutant that does not compile, or whose run is not 7 tests, is an
+The base run must pass 10 tests. A mutant that does not compile, or whose run is not 10 tests, is an
 error and not a catch. The file is restored after each."""
 import pathlib
 import re
@@ -11,14 +11,16 @@ import subprocess
 import sys
 
 TARGET = pathlib.Path("src/scene_image.rs")
-TESTS = 7
+TESTS = 10
 MUTANTS = [
     # the implementation
     ("aspect ignored", "camera.view_proj(self.width as f32 / self.height as f32)", "camera.view_proj(1.0)"),
     ("near and far not ordered", "self.far > self.near && ", ""),
     ("rows read without padding", ".chunks_exact(self.stride as usize)", ".chunks_exact(row)"),
     ("1 sample per pixel", "const SAMPLES: u32 = 4;", "const SAMPLES: u32 = 1;"),
-    ("device error dropped", "match lost.or(reported) {", "match lost.and(reported) {"),
+    ("device error dropped", "match loss(lost).or(reported) {", "match loss(lost).and(reported) {"),
+    ("a lost device still used", "if let Some(e) = loss(lost) {", "if let Some(e) = loss(lost).filter(|_| false) {"),
+    ("a failed draw's objects kept", "self.toon.forget_kept();", ""),
     # the wiring
     ("the part's own matrix kept", "p.params.view_proj = view_proj;", ""),
     ("sprites face the target, not the eye", "camera.eye.0.to_array(),", "camera.target.0.to_array(),"),

@@ -1314,6 +1314,15 @@ mod gpu {
         readback: Option<Readback>,
     }
 
+    impl Targets {
+        fn destroy(self) {
+            self.depth.0.destroy();
+            if let Some((m, _)) = self.msaa {
+                m.destroy();
+            }
+        }
+    }
+
     impl Slot {
         fn destroy(self) {
             self.vertices.buffer.destroy();
@@ -1522,6 +1531,32 @@ mod gpu {
             }
         }
 
+        /// Drops what is kept from the last image, textures too. After a draw whose device error
+        /// was caught: an object that could not be made is kept like any other, and would fail
+        /// every later draw
+        pub(crate) fn forget_kept(&self) {
+            self.forget_textures();
+            let kept = std::mem::take(
+                &mut *self
+                    .kept
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner),
+            );
+            for s in kept.slots.into_iter().flatten() {
+                s.destroy();
+            }
+            if let Some(w) = kept.white {
+                w.texture.destroy();
+            }
+            if let Some(t) = kept.targets {
+                t.destroy();
+            }
+            if let Some(r) = kept.readback {
+                r.target.destroy();
+                r.buffer.destroy();
+            }
+        }
+
         /// `data` in the kept buffer if it fits there, else in a new buffer (the old one destroyed)
         fn put(
             &self,
@@ -1543,13 +1578,13 @@ mod gpu {
                     self.count(|c| &mut c.buffers);
                     Buf {
                         id: self.id(),
-                        buffer: self
-                            .device
-                            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                                label: Some(label),
-                                contents: data,
-                                usage: usage | wgpu::BufferUsages::COPY_DST,
-                            }),
+                        buffer: crate::sprite_render::buffer_via_queue(
+                            &self.device,
+                            &self.queue,
+                            label,
+                            data,
+                            usage,
+                        ),
                         used,
                     }
                 }
@@ -2277,10 +2312,7 @@ mod gpu {
             let key = (self.width, self.height, self.samples);
             if targets.as_ref().is_none_or(|t| t.key != key) {
                 if let Some(old) = targets.take() {
-                    old.depth.0.destroy();
-                    if let Some((m, _)) = old.msaa {
-                        m.destroy();
-                    }
+                    old.destroy();
                 }
                 let size = wgpu::Extent3d {
                     width: self.width,
