@@ -54,3 +54,5 @@ fi
 
 echo "CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=$tools/bin/wasm-bindgen-test-runner"
 echo "CHROMEDRIVER=$driver"
+# WebGL2 without a GPU: Chrome 159 makes no context there unless software rendering is asked for
+echo "WASM_BINDGEN_TEST_WEBDRIVER_JSON=$PWD/tests/webdriver.json"

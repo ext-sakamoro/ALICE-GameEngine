@@ -32,6 +32,7 @@
 - 依存: alice-physics の要求を `">=4, <6"` の範囲にする (lock は動かさない、build される版は変わらない) 4 と 5 の違いはこの crate が使わない型だけで、範囲にすると同じ git の取得元を使う他の crate と要求が食い違わない
 - build: `Cargo.lock` を追跡する git の main から取る依存は lock の rev で固定される (追跡していなかった間は CI が run のたびに解決し、依存先の main が要求の外の版に進むとこの repository の変更と関係なく build が止まった)
 - CI: `scripts/wasm2d_browser_env.sh` は入っている Chrome と同じ build (major.minor.build) の chromedriver を取る 同じ版の chromedriver が Chrome for Testing に無い patch があり (Chrome 159.0.8154.58)、取得が 404 で止まっていた
+- CI: `tests/wasm2d.rs` の Chrome に software の WebGL を明示する (`tests/webdriver.json`) Chrome 159 は GPU の無い機械で software の WebGL へ自動で切り替えず、WebGL2 の context が作れないので試験 7 件が落ちていた
 - CI: 公開文の検査 (`scripts/public_text.sh` / `.github/workflows/public-text.yml` / `scripts/test_public_text.py`) を ALICE-Audit の版にそろえ、検査器の pin を ALICE-Law a5824065 に上げた 枝の最初の push はその push が新しく公開する commit だけを読む
 
 ## [0.7.0] - 2026-11-28
