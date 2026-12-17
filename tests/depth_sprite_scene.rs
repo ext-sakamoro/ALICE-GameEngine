@@ -391,8 +391,7 @@ mod gpu {
             dimension: wgpu::TextureDimension::D2,
             format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
+            view_formats: &[], texture_binding_view_dimension: None,});
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
         let kept = r
             .draw_parts_terms_keep_depth_into(&parts, &[], CLEAR, &view)
@@ -797,8 +796,7 @@ mod gpu {
             dimension: wgpu::TextureDimension::D2,
             format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
+            view_formats: &[], texture_binding_view_dimension: None,});
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
         let kept = r
             .draw_parts_terms_keep_depth_into(&[part], &[], CLEAR, &view)
