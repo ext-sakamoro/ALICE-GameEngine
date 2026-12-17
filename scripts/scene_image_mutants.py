@@ -3,7 +3,7 @@
 error tests in the module red. Needs a GPU adapter (the tests are #[ignore]d without one). Run from
 the repository root:
     python3 scripts/scene_image_mutants.py
-The base run must pass 10 tests. A mutant that does not compile, or whose run is not 10 tests, is an
+The base run must pass 11 tests. A mutant that does not compile, or whose run is not 11 tests, is an
 error and not a catch. The file is restored after each."""
 import pathlib
 import re
@@ -11,7 +11,7 @@ import subprocess
 import sys
 
 TARGET = pathlib.Path("src/scene_image.rs")
-TESTS = 10
+TESTS = 11
 MUTANTS = [
     # the implementation
     ("aspect ignored", "camera.view_proj(self.width as f32 / self.height as f32)", "camera.view_proj(1.0)"),
@@ -21,6 +21,7 @@ MUTANTS = [
     ("device error dropped", "match loss(lost).or(reported) {", "match loss(lost).and(reported) {"),
     ("a lost device still used", "if let Some(e) = loss(lost) {", "if let Some(e) = loss(lost).filter(|_| false) {"),
     ("a failed draw's objects kept", "self.toon.forget_kept();", ""),
+    ("a software adapter called hardware", "software: info.device_type == wgpu::DeviceType::Cpu,", "software: false,"),
     # the wiring
     ("the part's own matrix kept", "p.params.view_proj = view_proj;", ""),
     ("sprites face the target, not the eye", "camera.eye.0.to_array(),", "camera.target.0.to_array(),"),

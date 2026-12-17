@@ -533,6 +533,20 @@ mod gpu {
         }
     }
 
+    /// The software drivers are known by name: Mesa's gives "llvmpipe", Google's "SwiftShader",
+    /// Windows' "Microsoft Basic Render Driver"
+    #[test]
+    #[ignore = "needs a working GPU adapter"]
+    fn the_adapter_says_if_it_is_software() {
+        let screen = Screen::new(130, 70);
+        let adapter = screen.renderer.adapter();
+        println!("scene_image: adapter {adapter:?}");
+        assert!(!adapter.name.is_empty());
+        let known = ["llvmpipe", "SwiftShader", "Microsoft Basic Render"];
+        let software = known.iter().any(|n| adapter.name.contains(n));
+        assert_eq!(adapter.software, software, "{adapter:?}");
+    }
+
     #[test]
     #[ignore = "needs a working GPU adapter"]
     fn rows_that_need_padding() {

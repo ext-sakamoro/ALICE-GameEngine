@@ -121,8 +121,19 @@ impl From<DepthSpriteError> for SceneImageError {
     }
 }
 
+/// The adapter a renderer draws on
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct SceneAdapter {
+    /// The name the driver gives
+    pub name: String,
+    /// Drawn by the processor, without graphics hardware
+    pub software: bool,
+}
+
 /// Draws scene images of one size on its own device
 pub struct SceneImageRenderer {
+    adapter: SceneAdapter,
     device: wgpu::Device,
     queue: wgpu::Queue,
     lost: Arc<Mutex<Option<String>>>,
@@ -189,6 +200,7 @@ impl SceneImageRenderer {
         let adapter =
             pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
                 .map_err(|e| none(e.to_string()))?;
+        let info = adapter.get_info();
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("scene image"),
             required_limits,
@@ -231,6 +243,10 @@ impl SceneImageRenderer {
         })?;
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
         Ok(Self {
+            adapter: SceneAdapter {
+                name: info.name,
+                software: info.device_type == wgpu::DeviceType::Cpu,
+            },
             device,
             queue,
             lost,
@@ -244,6 +260,12 @@ impl SceneImageRenderer {
             width,
             height,
         })
+    }
+
+    /// What this renderer draws on
+    #[must_use]
+    pub const fn adapter(&self) -> &SceneAdapter {
+        &self.adapter
     }
 
     /// Uploads a `width` x `height` RGBA8 image (rows top first) and returns its id, the
