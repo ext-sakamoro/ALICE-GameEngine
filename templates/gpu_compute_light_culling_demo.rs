@@ -12,14 +12,15 @@ use alice_game_engine::math::{Mat4, Vec3};
 fn main() {
     println!("=== GPU Compute Headless Demo (light_culling) ===");
 
-    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends: wgpu::Backends::PRIMARY,
-        ..Default::default()
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
     });
     let adapter = match pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
         power_preference: wgpu::PowerPreference::HighPerformance,
         compatible_surface: None,
         force_fallback_adapter: false,
+        apply_limit_buckets: false,
     })) {
         Ok(a) => a,
         Err(e) => {
@@ -36,6 +37,8 @@ fn main() {
             required_limits: wgpu::Limits::default(),
             memory_hints: wgpu::MemoryHints::default(),
             trace: wgpu::Trace::Off,
+            default_queue: wgpu::QueueDescriptor::default(),
+            experimental_features: wgpu::ExperimentalFeatures::disabled(),
         })) {
             Ok(p) => p,
             Err(e) => {
@@ -155,7 +158,6 @@ fn main() {
     });
 
     // Encode + dispatch + readback.
-    use std::sync::mpsc;
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
         label: Some("alice-light-cull-encoder"),
     });
@@ -177,19 +179,12 @@ fn main() {
     encoder.copy_buffer_to_buffer(&counts_buf, 0, &readback, 0, counts_size);
     queue.submit(std::iter::once(encoder.finish()));
 
-    let slice = readback.slice(..);
-    let (tx, rx) = mpsc::channel();
-    slice.map_async(wgpu::MapMode::Read, move |r| {
-        let _ = tx.send(r);
-    });
-    device.poll(wgpu::PollType::Wait).unwrap();
-    rx.recv().unwrap().unwrap();
-    let data = slice.get_mapped_range();
+    // every wait and mapped read of the engine goes through gpu_wait
+    let data = alice_game_engine::gpu_wait::read_buffer(&device, &readback, <[u8]>::to_vec)
+        .expect("read back the result");
     let counts: &[u32] = bytemuck::cast_slice(&data);
     let max_count = *counts.iter().max().unwrap_or(&0);
     let nonzero_tiles = counts.iter().filter(|c| **c > 0).count();
-    drop(data);
-    readback.unmap();
 
     println!(
         "tile counts: max per-tile = {max_count}, tiles covered = {nonzero_tiles} / {total_tiles}",

@@ -465,7 +465,7 @@ struct StereoWindowApp {
     state: AppState,
     window: Option<Arc<Window>>,
     gpu: Option<GpuContext>,
-    surface: Option<wgpu::Surface<'static>>,
+    surface: Option<crate::window_surface::WindowSurface>,
     engine: Option<Engine>,
     timer: FrameTimer,
 }
@@ -512,7 +512,7 @@ impl ApplicationHandler for StereoWindowApp {
             }
         };
 
-        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let surface = match instance.create_surface(window.clone()) {
             Ok(s) => s,
             Err(e) => {
@@ -539,9 +539,14 @@ impl ApplicationHandler for StereoWindowApp {
             }
         };
 
-        // SAFETY: surface and gpu_ctx are both stored on `self` and dropped
-        // together; transmute extends the surface's borrow lifetime to 'static.
-        let surface_static: wgpu::Surface<'static> = unsafe { std::mem::transmute(surface) };
+        // the window is shared, so the surface owns its handle; a lost one is made anew from it
+        let (again_instance, again_window) = (instance.clone(), window.clone());
+        let remake: crate::window_surface::Remake = Box::new(move || {
+            again_instance
+                .create_surface(again_window.clone())
+                .map_err(|e| format!("surface: cannot make it anew: {e}"))
+        });
+        let surface = crate::window_surface::WindowSurface::new(&gpu_ctx.device, surface, remake);
 
         let mut engine = Engine::new(self.engine_config.clone());
         let mut bridge = XrBridge {
@@ -551,7 +556,7 @@ impl ApplicationHandler for StereoWindowApp {
         engine.init(&mut bridge);
 
         self.gpu = Some(gpu_ctx);
-        self.surface = Some(surface_static);
+        self.surface = Some(surface);
         self.engine = Some(engine);
         self.window = Some(window);
         self.state = AppState::Running;
@@ -564,8 +569,8 @@ impl ApplicationHandler for StereoWindowApp {
                 event_loop.exit();
             }
             WindowEvent::Resized(size) => {
-                if let (Some(gpu), Some(surface)) = (&mut self.gpu, &self.surface) {
-                    gpu.resize(surface, size.width.max(1), size.height.max(1));
+                if let (Some(gpu), Some(surface)) = (&mut self.gpu, &mut self.surface) {
+                    surface.resize(gpu, size.width.max(1), size.height.max(1));
                 }
             }
             WindowEvent::KeyboardInput { event, .. } => {
@@ -623,8 +628,16 @@ impl ApplicationHandler for StereoWindowApp {
                 }
 
                 // 3. Stereo split clear: render two passes with viewports.
-                if let (Some(gpu), Some(surface)) = (&self.gpu, &self.surface) {
-                    let _ = render_stereo_clear(gpu, surface);
+                if let (Some(gpu), Some(surface)) = (&self.gpu, &mut self.surface) {
+                    match surface.next_frame(gpu) {
+                        Ok(Some(frame)) => render_stereo_clear(gpu, frame),
+                        Ok(None) => {}
+                        Err(reason) => {
+                            log::error!("xr stereo: no more images: {reason}");
+                            self.state = AppState::Exiting;
+                            event_loop.exit();
+                        }
+                    }
                 }
 
                 if let Some(window) = &self.window {
@@ -638,10 +651,7 @@ impl ApplicationHandler for StereoWindowApp {
 
 /// Clear the framebuffer with a left/right colour split so the stereo
 /// viewport mapping is visually obvious during development.
-fn render_stereo_clear(gpu: &GpuContext, surface: &wgpu::Surface<'static>) -> Result<(), String> {
-    let frame = surface
-        .get_current_texture()
-        .map_err(|e| format!("acquire frame: {e}"))?;
+fn render_stereo_clear(gpu: &GpuContext, frame: wgpu::SurfaceTexture) {
     let view = frame
         .texture
         .create_view(&wgpu::TextureViewDescriptor::default());
@@ -669,10 +679,12 @@ fn render_stereo_clear(gpu: &GpuContext, surface: &wgpu::Surface<'static>) -> Re
                     }),
                     store: wgpu::StoreOp::Store,
                 },
+                depth_slice: None,
             })],
             depth_stencil_attachment: None,
             occlusion_query_set: None,
             timestamp_writes: None,
+            multiview_mask: None,
         });
     }
 
@@ -690,10 +702,12 @@ fn render_stereo_clear(gpu: &GpuContext, surface: &wgpu::Surface<'static>) -> Re
                     load: wgpu::LoadOp::Load,
                     store: wgpu::StoreOp::Store,
                 },
+                depth_slice: None,
             })],
             depth_stencil_attachment: None,
             occlusion_query_set: None,
             timestamp_writes: None,
+            multiview_mask: None,
         });
         pass.set_scissor_rect(half, 0, width - half, height);
         // Clear via a no-op draw — we use scissor + clear-on-load instead.
@@ -713,10 +727,12 @@ fn render_stereo_clear(gpu: &GpuContext, surface: &wgpu::Surface<'static>) -> Re
                     load: wgpu::LoadOp::Load,
                     store: wgpu::StoreOp::Store,
                 },
+                depth_slice: None,
             })],
             depth_stencil_attachment: None,
             occlusion_query_set: None,
             timestamp_writes: None,
+            multiview_mask: None,
         });
         let width = gpu.surface_config.width;
         let height = gpu.surface_config.height;
@@ -728,8 +744,7 @@ fn render_stereo_clear(gpu: &GpuContext, surface: &wgpu::Surface<'static>) -> Re
 
     let _unused = Color::WHITE; // keep import alive
     gpu.queue.submit(std::iter::once(encoder.finish()));
-    frame.present();
-    Ok(())
+    gpu.queue.present(frame);
 }
 
 #[cfg(test)]

@@ -392,6 +392,7 @@ mod gpu {
             format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
         let kept = r
@@ -440,13 +441,7 @@ mod gpu {
             },
         );
         queue.submit(Some(enc.finish()));
-        let slice = buf.slice(..);
-        let (tx, rx) = std::sync::mpsc::channel();
-        slice.map_async(wgpu::MapMode::Read, move |r| tx.send(r).expect("send"));
-        device.poll(wgpu::PollType::Wait).expect("poll");
-        rx.recv().expect("map callback").expect("map");
-        let data = slice.get_mapped_range().to_vec();
-        data
+        alice_game_engine::gpu_wait::read_buffer(&device, &buf, <[u8]>::to_vec).expect("read back")
     }
 
     /// Compares the GPU image with the CPU scene; returns the number of compared pixels whose
@@ -798,6 +793,7 @@ mod gpu {
             format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
         let kept = r

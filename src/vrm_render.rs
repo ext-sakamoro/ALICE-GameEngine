@@ -1356,11 +1356,11 @@ mod gpu {
             vertex: wgpu::VertexState {
                 module: shader,
                 entry_point: Some(vs),
-                buffers: &[wgpu::VertexBufferLayout {
+                buffers: &[Some(wgpu::VertexBufferLayout {
                     array_stride: 36,
                     step_mode: wgpu::VertexStepMode::Vertex,
                     attributes: &vertex_attrs,
-                }],
+                })],
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
             },
             fragment: Some(wgpu::FragmentState {
@@ -1380,8 +1380,8 @@ mod gpu {
             },
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: DEPTH,
-                depth_write_enabled: !blend,
-                depth_compare: wgpu::CompareFunction::Less,
+                depth_write_enabled: Some(!blend),
+                depth_compare: Some(wgpu::CompareFunction::Less),
                 stencil: wgpu::StencilState::default(),
                 bias: wgpu::DepthBiasState::default(),
             }),
@@ -1389,7 +1389,7 @@ mod gpu {
                 count: samples,
                 ..wgpu::MultisampleState::default()
             },
-            multiview: None,
+            multiview_mask: None,
             cache: None,
         })
     }
@@ -1610,6 +1610,7 @@ mod gpu {
                     format: FORMAT,
                     usage: wgpu::TextureUsages::TEXTURE_BINDING,
                     view_formats: &[],
+                    texture_binding_view_dimension: None,
                 },
                 wgpu::util::TextureDataOrder::LayerMajor,
                 &data,
@@ -1649,6 +1650,8 @@ mod gpu {
                     },
                     memory_hints: wgpu::MemoryHints::default(),
                     trace: wgpu::Trace::Off,
+                    default_queue: wgpu::QueueDescriptor::default(),
+                    experimental_features: wgpu::ExperimentalFeatures::disabled(),
                 }))
                 .map_err(|e| RenderError::NoDevice(e.to_string()))?;
             Self::with_device(device, queue, FORMAT, width, height)
@@ -1705,8 +1708,8 @@ mod gpu {
             });
             let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("vrm toon"),
-                bind_group_layouts: &[&layout],
-                push_constant_ranges: &[],
+                bind_group_layouts: &[Some(&layout)],
+                immediate_size: 0,
             });
             let [pipeline, blend_pipeline, cull_pipeline, cull_blend_pipeline, outline_pipeline] =
                 toon_pipelines(&device, &shader, &pl, format, 1);
@@ -1718,7 +1721,7 @@ mod gpu {
                 address_mode_v: wgpu::AddressMode::Repeat,
                 mag_filter: wgpu::FilterMode::Linear,
                 min_filter: wgpu::FilterMode::Linear,
-                mipmap_filter: wgpu::FilterMode::Nearest,
+                mipmap_filter: wgpu::MipmapFilterMode::Nearest,
                 ..wgpu::SamplerDescriptor::default()
             });
             // the same at the full-size level only
@@ -1728,7 +1731,7 @@ mod gpu {
                 address_mode_v: wgpu::AddressMode::Repeat,
                 mag_filter: wgpu::FilterMode::Linear,
                 min_filter: wgpu::FilterMode::Linear,
-                mipmap_filter: wgpu::FilterMode::Nearest,
+                mipmap_filter: wgpu::MipmapFilterMode::Nearest,
                 lod_max_clamp: 0.0,
                 ..wgpu::SamplerDescriptor::default()
             });
@@ -1898,6 +1901,7 @@ mod gpu {
                         usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                             | wgpu::TextureUsages::COPY_SRC,
                         view_formats: &[],
+                        texture_binding_view_dimension: None,
                     });
                     self.count(|c| &mut c.buffers);
                     let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
@@ -1937,26 +1941,15 @@ mod gpu {
                 size,
             );
             self.queue.submit(Some(enc.finish()));
-            let slice = readback.slice(..);
-            let (tx, rx) = std::sync::mpsc::channel();
-            slice.map_async(wgpu::MapMode::Read, move |r| {
-                let _ = tx.send(r);
-            });
-            self.device
-                .poll(wgpu::PollType::Wait)
-                .map_err(|e| RenderError::Readback(e.to_string()))?;
-            rx.recv()
-                .map_err(|e| RenderError::Readback(e.to_string()))?
-                .map_err(|e| RenderError::Readback(e.to_string()))?;
-            let data = slice.get_mapped_range();
-            let mut out = Vec::with_capacity((row * self.height) as usize);
-            for y in 0..self.height as usize {
-                let s = y * padded as usize;
-                out.extend_from_slice(&data[s..s + row as usize]);
-            }
-            drop(data);
-            readback.unmap();
-            Ok(out)
+            crate::gpu_wait::read_buffer(&self.device, &readback, |data| {
+                let mut out = Vec::with_capacity((row * self.height) as usize);
+                for y in 0..self.height as usize {
+                    let s = y * padded as usize;
+                    out.extend_from_slice(&data[s..s + row as usize]);
+                }
+                out
+            })
+            .map_err(RenderError::Readback)
         }
 
         /// Draws the parts as `draw_parts` does into `view` (a `width` x `height` view of the
@@ -2330,6 +2323,7 @@ mod gpu {
                         format: self.format,
                         usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
                         view_formats: &[],
+                        texture_binding_view_dimension: None,
                     });
                     let v = t.create_view(&wgpu::TextureViewDescriptor::default());
                     (t, v)
@@ -2344,6 +2338,7 @@ mod gpu {
                     format: DEPTH,
                     usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
                     view_formats: &[],
+                    texture_binding_view_dimension: None,
                 });
                 let dview = depth.create_view(&wgpu::TextureViewDescriptor::default());
                 *targets = Some(Targets {
@@ -2382,6 +2377,7 @@ mod gpu {
                                 wgpu::StoreOp::Store
                             },
                         },
+                        depth_slice: None,
                     })],
                     depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                         view: &dview,
@@ -2397,6 +2393,7 @@ mod gpu {
                     }),
                     timestamp_writes: None,
                     occlusion_query_set: None,
+                    multiview_mask: None,
                 });
                 // the outline hulls, then the surfaces (the depth buffer orders them)
                 pass.set_pipeline(&self.outline_pipeline);

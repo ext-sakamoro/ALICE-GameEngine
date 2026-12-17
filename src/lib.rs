@@ -162,7 +162,13 @@ pub mod vrm_occlusion;
 pub mod gpu;
 
 #[cfg(feature = "gpu")]
+pub mod gpu_wait;
+
+#[cfg(feature = "gpu")]
 mod host_read;
+
+#[cfg(feature = "gpu")]
+pub mod window_surface;
 
 #[cfg(feature = "gpu")]
 pub mod scene_image;

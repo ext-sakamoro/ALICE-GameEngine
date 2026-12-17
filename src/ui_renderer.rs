@@ -261,7 +261,7 @@ fn fs_main(@location(0) color: vec3<f32>) -> @location(0) vec4<f32> {
     let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("ui_pipeline_layout"),
         bind_group_layouts: &[],
-        push_constant_ranges: &[],
+        immediate_size: 0,
     });
 
     let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -271,7 +271,7 @@ fn fs_main(@location(0) color: vec3<f32>) -> @location(0) vec4<f32> {
             module: &shader,
             entry_point: Some("vs_main"),
             compilation_options: wgpu::PipelineCompilationOptions::default(),
-            buffers: &[wgpu::VertexBufferLayout {
+            buffers: &[Some(wgpu::VertexBufferLayout {
                 array_stride: 20, // 2f position + 3f color = 5 * 4
                 step_mode: wgpu::VertexStepMode::Vertex,
                 attributes: &[
@@ -286,7 +286,7 @@ fn fs_main(@location(0) color: vec3<f32>) -> @location(0) vec4<f32> {
                         format: wgpu::VertexFormat::Float32x3,
                     },
                 ],
-            }],
+            })],
         },
         fragment: Some(wgpu::FragmentState {
             module: &shader,
@@ -304,7 +304,7 @@ fn fs_main(@location(0) color: vec3<f32>) -> @location(0) vec4<f32> {
         },
         depth_stencil: None,
         multisample: wgpu::MultisampleState::default(),
-        multiview: None,
+        multiview_mask: None,
         cache: None,
     });
 
@@ -318,10 +318,12 @@ fn fs_main(@location(0) color: vec3<f32>) -> @location(0) vec4<f32> {
                     load: wgpu::LoadOp::Load, // 3D scene を保持
                     store: wgpu::StoreOp::Store,
                 },
+                depth_slice: None,
             })],
             depth_stencil_attachment: None,
             timestamp_writes: None,
             occlusion_query_set: None,
+            multiview_mask: None,
         });
         pass.set_pipeline(&pipeline);
         pass.set_vertex_buffer(0, vb.slice(..));

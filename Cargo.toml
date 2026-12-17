@@ -1,7 +1,7 @@
 [package]
 name = "alice-game-engine"
 publish = false
-version = "0.8.0"
+version = "0.9.0"
 edition = "2021"
 license = "LicenseRef-Proprietary"
 description = "Hybrid mesh+SDF game engine — ECS, deferred renderer, spatial audio, UI, particles, navmesh"
@@ -63,7 +63,7 @@ js-sys = { version = "0.3", optional = true }
 web-sys = { version = "0.3", optional = true, features = ["HtmlCanvasElement", "HtmlImageElement", "WebGl2RenderingContext", "WebGlBuffer", "WebGlProgram", "WebGlShader", "WebGlTexture", "WebGlUniformLocation"] }
 
 # GPU renderer (optional)
-wgpu = { version = "25", optional = true }
+wgpu = { version = "31.0.1", optional = true }
 pollster = { version = "0.4", optional = true }
 bytemuck = { version = "1.21", features = ["derive"], optional = true }
 
@@ -83,7 +83,7 @@ axum = { version = "0.7", features = ["ws"], optional = true }
 # digests of the call_fx results compared with scripts/call_fx_reference.py
 sha2 = "0.10"
 approx = "0.5"
-naga = { version = "25", default-features = false, features = ["wgsl-in"] }
+naga = { version = "31", default-features = false, features = ["wgsl-in"] }
 
 # The Vulkan barrier before a mapped read (src/host_read.rs): the targets wgpu builds Vulkan for
 [target.'cfg(any(windows, all(unix, not(target_os = "emscripten"), not(target_vendor = "apple"))))'.dependencies]

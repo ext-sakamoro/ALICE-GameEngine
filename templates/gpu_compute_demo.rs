@@ -16,15 +16,16 @@ use alice_game_engine::ddgi::{DdgiConfig, DdgiVolumeGpu};
 fn main() {
     println!("=== GPU Compute Headless Demo (DDGI update) ===");
 
-    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends: wgpu::Backends::PRIMARY,
-        ..Default::default()
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
     });
 
     let adapter = match pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
         power_preference: wgpu::PowerPreference::HighPerformance,
         compatible_surface: None,
         force_fallback_adapter: false,
+        apply_limit_buckets: false,
     })) {
         Ok(a) => a,
         Err(e) => {
@@ -41,6 +42,8 @@ fn main() {
             required_limits: wgpu::Limits::default(),
             memory_hints: wgpu::MemoryHints::default(),
             trace: wgpu::Trace::Off,
+            default_queue: wgpu::QueueDescriptor::default(),
+            experimental_features: wgpu::ExperimentalFeatures::disabled(),
         })) {
             Ok(pair) => pair,
             Err(e) => {
@@ -116,7 +119,6 @@ fn main() {
 
     // Use the gpu module's one-shot dispatch helper (read back the
     // irradiance buffer to verify the compute actually wrote).
-    use std::sync::mpsc;
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
         label: Some("alice-gpu-compute-demo-encoder"),
     });
@@ -139,21 +141,14 @@ fn main() {
     encoder.copy_buffer_to_buffer(&irradiance_buf, 0, &readback, 0, (total_floats * 4) as u64);
     queue.submit(std::iter::once(encoder.finish()));
 
-    let slice = readback.slice(..);
-    let (tx, rx) = mpsc::channel();
-    slice.map_async(wgpu::MapMode::Read, move |r| {
-        let _ = tx.send(r);
-    });
-    device.poll(wgpu::PollType::Wait).unwrap();
-    rx.recv().unwrap().unwrap();
-    let data = slice.get_mapped_range();
+    // every wait and mapped read of the engine goes through gpu_wait
+    let data = alice_game_engine::gpu_wait::read_buffer(&device, &readback, <[u8]>::to_vec)
+        .expect("read back the result");
     let floats: &[f32] = bytemuck::cast_slice(&data);
 
     let max = floats.iter().copied().fold(f32::NEG_INFINITY, f32::max);
     let min = floats.iter().copied().fold(f32::INFINITY, f32::min);
     let mean: f32 = floats.iter().sum::<f32>() / floats.len() as f32;
-    drop(data);
-    readback.unmap();
 
     println!("probes: {probe_count}, irradiance floats: {total_floats}, expected ≈ 0.7");
     println!("min: {min:.4}, max: {max:.4}, mean: {mean:.4}");

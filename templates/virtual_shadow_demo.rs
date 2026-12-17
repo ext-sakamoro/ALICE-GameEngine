@@ -36,14 +36,15 @@ fn fs_main() {}
 fn main() {
     println!("=== Virtual Shadow Caster Demo ===");
 
-    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends: wgpu::Backends::PRIMARY,
-        ..Default::default()
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
     });
     let adapter = match pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
         power_preference: wgpu::PowerPreference::HighPerformance,
         compatible_surface: None,
         force_fallback_adapter: false,
+        apply_limit_buckets: false,
     })) {
         Ok(a) => a,
         Err(e) => {
@@ -60,6 +61,8 @@ fn main() {
             required_limits: wgpu::Limits::default(),
             memory_hints: wgpu::MemoryHints::default(),
             trace: wgpu::Trace::Off,
+            default_queue: wgpu::QueueDescriptor::default(),
+            experimental_features: wgpu::ExperimentalFeatures::disabled(),
         })) {
             Ok(p) => p,
             Err(e) => {
@@ -92,7 +95,7 @@ fn main() {
     let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("vshadow-pipeline-layout"),
         bind_group_layouts: &[],
-        push_constant_ranges: &[],
+        immediate_size: 0,
     });
     let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("vshadow-pipeline"),
@@ -106,8 +109,8 @@ fn main() {
         primitive: wgpu::PrimitiveState::default(),
         depth_stencil: Some(wgpu::DepthStencilState {
             format: wgpu::TextureFormat::Depth32Float,
-            depth_write_enabled: true,
-            depth_compare: wgpu::CompareFunction::Always,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(wgpu::CompareFunction::Always),
             stencil: wgpu::StencilState::default(),
             bias: wgpu::DepthBiasState::default(),
         }),
@@ -118,7 +121,7 @@ fn main() {
             compilation_options: wgpu::PipelineCompilationOptions::default(),
             targets: &[],
         }),
-        multiview: None,
+        multiview_mask: None,
         cache: None,
     });
 
@@ -165,15 +168,9 @@ fn main() {
     );
     queue.submit(std::iter::once(encoder.finish()));
 
-    use std::sync::mpsc;
-    let slice = readback.slice(..);
-    let (tx, rx) = mpsc::channel();
-    slice.map_async(wgpu::MapMode::Read, move |r| {
-        let _ = tx.send(r);
-    });
-    device.poll(wgpu::PollType::Wait).unwrap();
-    rx.recv().unwrap().unwrap();
-    let bytes = slice.get_mapped_range();
+    // every wait and mapped read of the engine goes through gpu_wait
+    let bytes = alice_game_engine::gpu_wait::read_buffer(&device, &readback, <[u8]>::to_vec)
+        .expect("read back the result");
 
     // Sample the centre of our page and an outside page.
     let centre_x = (vx + vw * 0.5) as u32;
@@ -195,8 +192,6 @@ fn main() {
         bytes[outside_idx + 3],
     ]);
 
-    drop(bytes);
-    readback.unmap();
     let _ = PhysicalPageHandle { index: 0 };
 
     println!("centre texel (= inside page): {centre:.3} (expected ≈ 0.420)");
