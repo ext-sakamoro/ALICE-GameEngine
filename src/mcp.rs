@@ -347,7 +347,12 @@ impl McpHandler {
                     ctx.time.tick(1.0 / 60.0);
                     #[cfg(feature = "physics")]
                     {
-                        fixed_steps += u64::from(ctx.physics.update(1.0 / 60.0));
+                        match ctx.physics.update(1.0 / 60.0) {
+                            Ok(n) => fixed_steps += u64::from(n),
+                            Err(e) => {
+                                return McpResponse::error(id, -32000, &e.to_string());
+                            }
+                        }
                     }
                 }
                 McpResponse::success(

@@ -79,7 +79,7 @@ fn zero_radius_bodies_never_collide() {
         0.0,
     ));
     for _ in 0..64 {
-        w.step_fixed();
+        w.step_fixed().expect("physics step");
         assert!(w.contacts().is_empty(), "radius 0 -> no contact");
     }
     assert_eq!(w.velocity(a), Some(Vec3::new(2.0, 0.0, 0.0)));
@@ -108,7 +108,7 @@ fn zero_radius_bodies_never_collide() {
     ));
     let n = 64_u32;
     for _ in 0..n {
-        w.step_fixed();
+        w.step_fixed().expect("physics step");
         assert!(
             w.contacts().is_empty(),
             "radius 0 body against static ground -> no contact"
@@ -130,8 +130,8 @@ fn zero_radius_bodies_never_collide() {
 #[test]
 fn empty_world_update() {
     let mut w = PhysicsWorld::new(config(-9.81));
-    assert_eq!(w.update(1.0 / 64.0), 1);
-    w.step_fixed();
+    assert_eq!(w.update(1.0 / 64.0).expect("physics step"), 1);
+    w.step_fixed().expect("physics step");
     assert_eq!(w.body_count(), 0);
     assert!(w.contacts().is_empty());
     assert_eq!(w.total_kinetic_energy(), 0.0);
@@ -153,7 +153,11 @@ fn negative_or_nan_frame_time_runs_no_step() {
             0.5,
         ));
         let (p, v) = (w.position(b).expect("live"), w.velocity(b).expect("live"));
-        assert_eq!(w.update(bad), 0, "update({bad}) runs no step");
+        assert_eq!(
+            w.update(bad).expect("physics step"),
+            0,
+            "update({bad}) runs no step"
+        );
         assert_eq!(
             bits(w.position(b).expect("live")),
             bits(p),
@@ -209,7 +213,7 @@ fn stale_handle_is_rejected_by_every_accessor() {
     );
 
     assert_eq!(w.body_count(), 1);
-    w.step_fixed();
+    w.step_fixed().expect("physics step");
     assert_eq!(
         w.position(live),
         Some(Vec3::new(3.0, 0.0, 0.0)),
@@ -264,7 +268,7 @@ fn kinematic_target_rejected_on_non_kinematic_bodies() {
     ));
     assert!(!w.set_kinematic_target(d, Vec3::ONE, Quat::IDENTITY));
     assert!(!w.set_kinematic_target(s, Vec3::ONE, Quat::IDENTITY));
-    w.step_fixed();
+    w.step_fixed().expect("physics step");
     assert_eq!(w.position(d), Some(Vec3::ZERO));
     assert_eq!(w.position(s), Some(Vec3::new(5.0, 0.0, 0.0)));
 }
@@ -321,7 +325,7 @@ fn dynamic_with_bad_mass_is_added_as_static() {
             0.5,
         ));
         for _ in 0..64 {
-            w.step_fixed();
+            w.step_fixed().expect("physics step");
         }
         assert_eq!(
             bits(w.position(s).expect("live")),
@@ -352,7 +356,7 @@ fn self_joint_returns_none() {
     ));
     assert_eq!(w.add_joint(Joint::distance(a, a, 1.0)), None);
     for _ in 0..64 {
-        w.step_fixed();
+        w.step_fixed().expect("physics step");
     }
     let y = f64::from(w.position(a).expect("live").y);
     let (t, h) = (1.0, h_of(&w));
@@ -378,14 +382,18 @@ fn bad_frame_time_does_not_poison_the_accumulator() {
             1.0,
             0.0,
         ));
-        assert_eq!(w.update(bad), 0, "update({bad}) runs no step");
         assert_eq!(
-            w.update(1.0 / 64.0),
+            w.update(bad).expect("physics step"),
+            0,
+            "update({bad}) runs no step"
+        );
+        assert_eq!(
+            w.update(1.0 / 64.0).expect("physics step"),
             1,
             "after update({bad}), one frame = one step"
         );
         assert_eq!(
-            w.update(0.5 / 64.0),
+            w.update(0.5 / 64.0).expect("physics step"),
             0,
             "after update({bad}), no extra time is held"
         );
@@ -398,7 +406,7 @@ fn bad_frame_time_does_not_poison_the_accumulator() {
             1.0,
             0.0,
         ));
-        r.step_fixed();
+        r.step_fixed().expect("physics step");
         assert_eq!(
             bits(w.position(b).expect("live")),
             bits(r.position(rb).expect("live"))

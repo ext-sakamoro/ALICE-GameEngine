@@ -35,6 +35,19 @@ pub enum GameEngineError {
     /// possibly wrong one.
     #[cfg(feature = "physics")]
     WalledField(alice_physics::sdf_collider::WalledFieldRefusal),
+    /// ALICE-Physics refused or faulted a world step. A refusal leaves the
+    /// world as it was ([`alice_physics::world_participant::StepError::wrote_world`]
+    /// is `false`); a fault raised during the step wrote the world, and every
+    /// later step is refused until the fault is cleared.
+    #[cfg(feature = "physics")]
+    PhysicsStep(alice_physics::world_participant::StepError),
+    /// The rigid integration of the physics world left the range of
+    /// `Fix128` (the inner world's sticky overflow flag). ALICE-Physics still
+    /// returns `Ok` from such a step, so the engine reads the flag itself: the
+    /// step that raised it wrote the world, and every later step is refused
+    /// without running.
+    #[cfg(feature = "physics")]
+    PhysicsOverflow,
 }
 
 impl fmt::Display for GameEngineError {
@@ -49,6 +62,12 @@ impl fmt::Display for GameEngineError {
             Self::Generic(msg) => write!(f, "{msg}"),
             #[cfg(feature = "physics")]
             Self::WalledField(r) => write!(f, "walled field refused: {r}"),
+            #[cfg(feature = "physics")]
+            Self::PhysicsStep(e) => write!(f, "physics step: {e}"),
+            #[cfg(feature = "physics")]
+            Self::PhysicsOverflow => {
+                f.write_str("physics step: the rigid integration left the fixed-point range")
+            }
         }
     }
 }

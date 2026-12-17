@@ -43,6 +43,7 @@
 //!   `max_steps_per_update`, the time left over is dropped (no catch-up
 //!   spiral).
 
+use crate::ecs::GameEngineError;
 /// The field trait taken by [`sdf_ccd_field`] and [`crate::collision::mesh_vs_sdf_field`]
 /// (a field declares walls through `query_wall_clearance`), and the refusal they return.
 pub use alice_physics::sdf_collider::{SdfQuery, WalledFieldRefusal};
@@ -883,9 +884,16 @@ impl PhysicsWorld {
 
     /// Advance by `frame_dt` seconds of wall time; returns the number of
     /// fixed steps run (see the module contract).
-    pub fn update(&mut self, frame_dt: f32) -> u32 {
+    ///
+    /// # Errors
+    ///
+    /// The first fixed step the inner world refuses or faults
+    /// ([`GameEngineError::PhysicsStep`]), or the first that leaves the
+    /// fixed-point range ([`GameEngineError::PhysicsOverflow`]); no later step
+    /// of this call runs and the time left over is dropped.
+    pub fn update(&mut self, frame_dt: f32) -> Result<u32, GameEngineError> {
         if !(frame_dt.is_finite() && frame_dt >= 0.0) {
-            return 0;
+            return Ok(0);
         }
         self.accumulator += f64::from(frame_dt);
         let fixed = f64::from(self.config.fixed_dt);
@@ -899,15 +907,32 @@ impl PhysicsWorld {
                 self.accumulator = 0.0;
                 break;
             }
-            self.step_fixed();
+            if let Err(e) = self.step_fixed() {
+                self.accumulator = 0.0;
+                return Err(e);
+            }
             self.accumulator -= fixed;
             steps += 1;
         }
-        steps
+        Ok(steps)
     }
 
     /// Run exactly one fixed step.
-    pub fn step_fixed(&mut self) {
+    ///
+    /// # Errors
+    ///
+    /// [`GameEngineError::PhysicsStep`] when the inner world refuses the step
+    /// (the world and the contacts are left as they were) or a fault arises
+    /// during it (the world holds the step's result and the contacts are
+    /// read from it). Forces applied before the call are used up either way.
+    ///
+    /// [`GameEngineError::PhysicsOverflow`] when the step left the range of
+    /// `Fix128` (the world holds the step's result), and from then on for
+    /// every call, which runs nothing and keeps the forces.
+    pub fn step_fixed(&mut self) -> Result<(), GameEngineError> {
+        if self.inner.overflow_detected() {
+            return Err(GameEngineError::PhysicsOverflow);
+        }
         let dt = self.fixed_dt_fix;
         for slot in &mut self.bodies {
             let Some(i) = slot.inner else { continue };
@@ -919,8 +944,17 @@ impl PhysicsWorld {
                 slot.torque = Vec3::ZERO;
             }
         }
-        self.inner.step(dt);
+        if let Err(e) = self.inner.step(dt) {
+            if e.wrote_world() {
+                self.collect_contacts();
+            }
+            return Err(GameEngineError::PhysicsStep(e));
+        }
         self.collect_contacts();
+        if self.inner.overflow_detected() {
+            return Err(GameEngineError::PhysicsOverflow);
+        }
+        Ok(())
     }
 
     /// Rebuild [`Self::contacts`] from the inner contact events.
@@ -1321,7 +1355,7 @@ mod tests {
         let mut w = PhysicsWorld::default();
         let b = w.add_body(ball(Vec3::ZERO));
         for _ in 0..60 {
-            w.step_fixed();
+            w.step_fixed().expect("physics step");
         }
         let k = 60.0 * f64::from(w.config().substeps);
         let (h, g) = (1.0 / k, 9.81_f64);
@@ -1345,7 +1379,7 @@ mod tests {
             let b = w.add_body(d);
             let n = (1.5 / fixed_dt).round() as u32;
             for _ in 0..n {
-                w.step_fixed();
+                w.step_fixed().expect("physics step");
             }
             let want = 2.0 * 0.7_f64.powf(f64::from(n) * f64::from(fixed_dt));
             let got = f64::from(w.velocity(b).unwrap().x);
@@ -1363,7 +1397,7 @@ mod tests {
         d.velocity = Vec3::new(2.0, 0.0, 0.0);
         d.linear_damping = 1.0;
         let b = w.add_body(d);
-        w.step_fixed();
+        w.step_fixed().expect("physics step");
         assert!(
             w.velocity(b).unwrap().x.abs() < 1e-6,
             "{}",
@@ -1384,7 +1418,7 @@ mod tests {
             let b = w.add_body(d);
             let steps = (1.0 / fixed_dt).round() as u32;
             for _ in 0..steps {
-                w.step_fixed();
+                w.step_fixed().expect("physics step");
             }
             let v = w.velocity(b).unwrap();
             let omega = w.angular_velocity(b).unwrap();
@@ -1407,7 +1441,7 @@ mod tests {
         d.velocity = Vec3::new(3.0, 0.0, 0.0);
         let b = w.add_body(d);
         for _ in 0..60 {
-            w.step_fixed();
+            w.step_fixed().expect("physics step");
         }
         assert!((w.velocity(b).unwrap().x - 3.0).abs() < 1e-6);
         assert!((w.position(b).unwrap().x - 3.0).abs() < 1e-4);
@@ -1416,19 +1450,27 @@ mod tests {
     #[test]
     fn update_runs_whole_fixed_steps_and_carries_the_remainder() {
         let mut w = quiet(0.25);
-        assert_eq!(w.update(0.3), 1); // 0.05 left
-        assert_eq!(w.update(0.3), 1); // 0.10 left
-        assert_eq!(w.update(0.4), 2); // 0.00 left
-        assert_eq!(w.update(0.2), 0);
-        assert_eq!(w.update(0.05), 1);
-        assert_eq!(w.update(10.0), 8, "capped by max_steps_per_update");
-        assert_eq!(w.update(0.2), 0, "the capped remainder is dropped");
-        assert_eq!(w.update(0.05), 1);
-        assert_eq!(w.update(-1.0), 0);
-        assert_eq!(w.update(f32::NAN), 0);
-        assert_eq!(w.update(f32::INFINITY), 0);
+        assert_eq!(w.update(0.3).expect("physics step"), 1); // 0.05 left
+        assert_eq!(w.update(0.3).expect("physics step"), 1); // 0.10 left
+        assert_eq!(w.update(0.4).expect("physics step"), 2); // 0.00 left
+        assert_eq!(w.update(0.2).expect("physics step"), 0);
+        assert_eq!(w.update(0.05).expect("physics step"), 1);
         assert_eq!(
-            w.update(0.25),
+            w.update(10.0).expect("physics step"),
+            8,
+            "capped by max_steps_per_update"
+        );
+        assert_eq!(
+            w.update(0.2).expect("physics step"),
+            0,
+            "the capped remainder is dropped"
+        );
+        assert_eq!(w.update(0.05).expect("physics step"), 1);
+        assert_eq!(w.update(-1.0).expect("physics step"), 0);
+        assert_eq!(w.update(f32::NAN).expect("physics step"), 0);
+        assert_eq!(w.update(f32::INFINITY).expect("physics step"), 0);
+        assert_eq!(
+            w.update(0.25).expect("physics step"),
             1,
             "ignored input left the accumulator as it was"
         );
@@ -1445,7 +1487,7 @@ mod tests {
             let b = w.add_body(ball(Vec3::new(0.0, 10.0, 0.0)));
             let mut steps = 0;
             for _ in 0..frames {
-                steps += w.update(frame_dt);
+                steps += w.update(frame_dt).expect("physics step");
             }
             (steps, w.position(b).unwrap())
         };
@@ -1488,16 +1530,16 @@ mod tests {
         assert!((w.velocity(b).unwrap().x - 2.0).abs() < 1e-6);
         // F over one step: Δv = F dt / m = 8 · 0.5 / 2 = 2, then cleared
         assert!(w.apply_force(b, Vec3::new(0.0, 8.0, 0.0)));
-        w.step_fixed();
+        w.step_fixed().expect("physics step");
         assert!((w.velocity(b).unwrap().y - 2.0).abs() < 1e-5);
-        w.step_fixed();
+        w.step_fixed().expect("physics step");
         assert!(
             (w.velocity(b).unwrap().y - 2.0).abs() < 1e-5,
             "force acts for one step only"
         );
         // τ over one step on a solid sphere: Δω = τ dt / (2/5 m r²) = 0.8 · 0.5 / 0.8 = 0.5
         assert!(w.apply_torque(b, Vec3::new(0.0, 0.0, 0.8)));
-        w.step_fixed();
+        w.step_fixed().expect("physics step");
         // (ω re-derived from the orientation change: measured 0.49984)
         assert!((w.angular_velocity(b).unwrap().z - 0.5).abs() < 1e-3);
     }
@@ -1523,7 +1565,7 @@ mod tests {
         let s = w.add_body(BodyDesc::fixed(Vec3::new(5.0, 0.0, 0.0), 0.5));
         assert!(!w.set_kinematic_target(s, Vec3::ONE, Quat::IDENTITY));
         assert!(w.set_kinematic_target(k, Vec3::new(0.0, 1.0, 0.0), Quat::IDENTITY));
-        w.step_fixed();
+        w.step_fixed().expect("physics step");
         assert!((w.position(k).unwrap() - Vec3::new(0.0, 1.0, 0.0)).length() < 1e-5);
         assert_eq!(w.position(s), Some(Vec3::new(5.0, 0.0, 0.0)));
     }
@@ -1533,7 +1575,7 @@ mod tests {
         let mut w = quiet(1.0 / 60.0);
         let a = w.add_body(BodyDesc::dynamic(first, 1.0, 0.5));
         let b = w.add_body(BodyDesc::dynamic(second, 1.0, 0.5));
-        w.step_fixed();
+        w.step_fixed().expect("physics step");
         assert_eq!(w.contacts().len(), 1);
         (a, b, w.contacts()[0])
     }
@@ -1553,7 +1595,7 @@ mod tests {
                 })
                 .collect();
             for _ in 0..120 {
-                w.step_fixed();
+                w.step_fixed().expect("physics step");
             }
             bodies
                 .iter()
@@ -1614,7 +1656,7 @@ mod tests {
         let solid = w.add_body(BodyDesc::dynamic(Vec3::new(0.0, 2.0, 0.0), 1.0, 0.5));
         let ghost = w.add_body(BodyDesc::dynamic(Vec3::new(3.0, 2.0, 0.0), 1.0, 0.0));
         for _ in 0..240 {
-            w.step_fixed();
+            w.step_fixed().expect("physics step");
         }
         let y = w.position(solid).unwrap().y;
         assert!((y - 0.5).abs() < 0.02, "resting height {y}");
@@ -1631,7 +1673,7 @@ mod tests {
         let a = w.add_body(da);
         let b = w.add_body(db);
         for _ in 0..120 {
-            w.step_fixed();
+            w.step_fixed().expect("physics step");
             assert!(w.position(a).unwrap().x < w.position(b).unwrap().x);
         }
         // they separate again (restitution 0.3)
@@ -1644,13 +1686,13 @@ mod tests {
         let mut w = quiet(1.0 / 60.0);
         let b = w.add_body(BodyDesc::dynamic(Vec3::ZERO, 1.0, 0.5));
         for _ in 0..300 {
-            w.step_fixed();
+            w.step_fixed().expect("physics step");
         }
         assert_eq!(w.is_sleeping(b), Some(true));
         assert!(w.wake(b));
         assert_eq!(w.is_sleeping(b), Some(false));
         assert!(w.apply_impulse(b, Vec3::X));
-        w.step_fixed();
+        w.step_fixed().expect("physics step");
         assert!(w.position(b).unwrap().x > 0.0);
     }
 
@@ -1712,7 +1754,7 @@ mod tests {
         assert!(w.remove_joint(j));
         w.set_velocity(b, Vec3::new(1.0, 0.0, 0.0));
         for _ in 0..60 {
-            w.step_fixed();
+            w.step_fixed().expect("physics step");
         }
         assert!((w.position(b).unwrap().x - 3.0).abs() < 1e-3);
     }

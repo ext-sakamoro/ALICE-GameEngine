@@ -182,6 +182,8 @@ pub struct Engine {
     fixed_accumulator: f32,
     running: bool,
     frame_count: u64,
+    /// Why the engine stopped on its own (a refused or faulted physics step).
+    error: Option<crate::ecs::GameEngineError>,
 }
 
 impl Engine {
@@ -212,17 +214,23 @@ impl Engine {
             fixed_accumulator: 0.0,
             running: false,
             frame_count: 0,
+            error: None,
         }
     }
 
     /// Initializes the engine and calls `System::init`.
     pub fn init(&mut self, system: &mut dyn System) {
         self.running = true;
+        self.error = None;
         system.init(&mut self.context);
     }
 
     /// Simulates one frame. Call this in your main loop.
     /// Returns false if the engine should stop.
+    ///
+    /// With the `physics` feature, a physics step that the world refuses or
+    /// faults stops the engine: this frame ends there (no user `update`, no
+    /// later systems), `false` is returned and [`Self::error`] holds why.
     pub fn frame(&mut self, dt: f32, system: &mut dyn System) -> bool {
         if !self.running {
             return false;
@@ -243,7 +251,11 @@ impl Engine {
 
         // Built-in rigid-body world (its own fixed-step accumulator)
         #[cfg(feature = "physics")]
-        self.context.physics.update(dt);
+        if let Err(e) = self.context.physics.update(dt) {
+            self.error = Some(e);
+            self.running = false;
+            return false;
+        }
 
         // Step external world provider (e.g. ALICE-Metaverse) before user systems
         if let Some(wp) = self.context.world_provider.as_mut() {
@@ -267,6 +279,13 @@ impl Engine {
     /// Stops the engine.
     pub const fn stop(&mut self) {
         self.running = false;
+    }
+
+    /// Why the engine stopped on its own, if it did: a physics step the world
+    /// refused or faulted. `None` while running and after [`Self::stop`].
+    #[must_use]
+    pub const fn error(&self) -> Option<&crate::ecs::GameEngineError> {
+        self.error.as_ref()
     }
 
     /// Returns whether the engine is running.
