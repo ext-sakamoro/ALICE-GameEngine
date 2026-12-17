@@ -62,8 +62,7 @@ fn main() {
     let adapter = match pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
         power_preference: wgpu::PowerPreference::HighPerformance,
         compatible_surface: None,
-        force_fallback_adapter: false,
-    })) {
+        force_fallback_adapter: false, apply_limit_buckets: false,})) {
         Ok(a) => a,
         Err(e) => {
             println!("no compatible adapter ({e:?}); skipping");
@@ -78,8 +77,7 @@ fn main() {
             required_features: wgpu::Features::empty(),
             required_limits: wgpu::Limits::default(),
             memory_hints: wgpu::MemoryHints::default(),
-            trace: wgpu::Trace::Off,
-        })) {
+            trace: wgpu::Trace::Off, default_queue: wgpu::QueueDescriptor::default(), experimental_features: wgpu::ExperimentalFeatures::disabled(),})) {
             Ok(p) => p,
             Err(e) => {
                 println!("device creation failed ({e:?}); skipping");
@@ -128,8 +126,8 @@ fn main() {
     });
     let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("bvh-refit-pl"),
-        bind_group_layouts: &[&bgl],
-        push_constant_ranges: &[],
+        bind_group_layouts: &[Some(&bgl)],
+        immediate_size: 0,
     });
     let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
         label: Some("bvh-refit-pipeline"),

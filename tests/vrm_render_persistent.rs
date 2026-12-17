@@ -207,8 +207,7 @@ mod gpu {
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            view_formats: &[],
-        });
+            view_formats: &[], texture_binding_view_dimension: None,});
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
         let a = shape(0.1, 0.1, 0.5);
         for k in 0..8 {
