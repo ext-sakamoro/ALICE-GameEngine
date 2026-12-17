@@ -255,8 +255,8 @@ impl WindowedApp {
             .device
             .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("pipeline_layout"),
-                bind_group_layouts: &[&bind_group_layout],
-                push_constant_ranges: &[],
+                bind_group_layouts: &[Some(&bind_group_layout)],
+                immediate_size: 0,
             });
 
         let shader_src = r"
@@ -294,7 +294,7 @@ fn fs_main(@location(0) color: vec3<f32>) -> @location(0) vec4<f32> {
                     module: &shader,
                     entry_point: Some("vs_main"),
                     compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    buffers: &[wgpu::VertexBufferLayout {
+                    buffers: &[Some(wgpu::VertexBufferLayout {
                         array_stride: 24,
                         step_mode: wgpu::VertexStepMode::Vertex,
                         attributes: &[
@@ -309,7 +309,7 @@ fn fs_main(@location(0) color: vec3<f32>) -> @location(0) vec4<f32> {
                                 format: wgpu::VertexFormat::Float32x3,
                             },
                         ],
-                    }],
+                    })],
                 },
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
@@ -329,7 +329,7 @@ fn fs_main(@location(0) color: vec3<f32>) -> @location(0) vec4<f32> {
                 },
                 depth_stencil: None,
                 multisample: wgpu::MultisampleState::default(),
-                multiview: None,
+                multiview_mask: None,
                 cache: None,
             });
 
@@ -414,7 +414,7 @@ impl winit::application::ApplicationHandler for WindowedApp {
                 .expect("Failed to create window"),
         );
 
-        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::new_without_display_handle());
         let surface = instance
             .create_surface(window.clone())
             .expect("Failed to create surface");
@@ -577,12 +577,10 @@ impl winit::application::ApplicationHandler for WindowedApp {
                                             a: 1.0,
                                         }),
                                         store: wgpu::StoreOp::Store,
-                                    },
-                                })],
+                                    }, depth_slice: None,})],
                                 depth_stencil_attachment: None,
                                 timestamp_writes: None,
-                                occlusion_query_set: None,
-                            });
+                                occlusion_query_set: None, multiview_mask: None,});
                             pass.set_pipeline(pipeline);
                             pass.set_bind_group(0, bg, &[]);
                             pass.set_vertex_buffer(0, vb.slice(..));
