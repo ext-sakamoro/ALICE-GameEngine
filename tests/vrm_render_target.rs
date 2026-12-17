@@ -94,8 +94,7 @@ mod gpu {
             dimension: wgpu::TextureDimension::D2,
             format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
+            view_formats: &[], texture_binding_view_dimension: None,});
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
         r.draw_parts_into(parts, CLEAR, &view).unwrap();
         let buf = device.create_buffer(&wgpu::BufferDescriptor {

@@ -24,8 +24,7 @@ fn main() {
     let adapter = match pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
         power_preference: wgpu::PowerPreference::HighPerformance,
         compatible_surface: None,
-        force_fallback_adapter: false,
-    })) {
+        force_fallback_adapter: false, apply_limit_buckets: false,})) {
         Ok(a) => a,
         Err(e) => {
             println!("no compatible adapter ({e:?}); skipping GPU demo");
@@ -40,8 +39,7 @@ fn main() {
             required_features: wgpu::Features::empty(),
             required_limits: wgpu::Limits::default(),
             memory_hints: wgpu::MemoryHints::default(),
-            trace: wgpu::Trace::Off,
-        })) {
+            trace: wgpu::Trace::Off, default_queue: wgpu::QueueDescriptor::default(), experimental_features: wgpu::ExperimentalFeatures::disabled(),})) {
             Ok(pair) => pair,
             Err(e) => {
                 println!("device creation failed ({e:?}); skipping GPU demo");
