@@ -512,7 +512,7 @@ impl ApplicationHandler for StereoWindowApp {
             }
         };
 
-        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::new_without_display_handle());
         let surface = match instance.create_surface(window.clone()) {
             Ok(s) => s,
             Err(e) => {
@@ -668,12 +668,10 @@ fn render_stereo_clear(gpu: &GpuContext, surface: &wgpu::Surface<'static>) -> Re
                         a: 1.0,
                     }),
                     store: wgpu::StoreOp::Store,
-                },
-            })],
+                }, depth_slice: None,})],
             depth_stencil_attachment: None,
             occlusion_query_set: None,
-            timestamp_writes: None,
-        });
+            timestamp_writes: None, multiview_mask: None,});
     }
 
     // Right half: scissor-tinted second pass.
@@ -689,12 +687,10 @@ fn render_stereo_clear(gpu: &GpuContext, surface: &wgpu::Surface<'static>) -> Re
                 ops: wgpu::Operations {
                     load: wgpu::LoadOp::Load,
                     store: wgpu::StoreOp::Store,
-                },
-            })],
+                }, depth_slice: None,})],
             depth_stencil_attachment: None,
             occlusion_query_set: None,
-            timestamp_writes: None,
-        });
+            timestamp_writes: None, multiview_mask: None,});
         pass.set_scissor_rect(half, 0, width - half, height);
         // Clear via a no-op draw — we use scissor + clear-on-load instead.
         // The scissor restricts subsequent ops to the right half, but we
@@ -712,12 +708,10 @@ fn render_stereo_clear(gpu: &GpuContext, surface: &wgpu::Surface<'static>) -> Re
                 ops: wgpu::Operations {
                     load: wgpu::LoadOp::Load,
                     store: wgpu::StoreOp::Store,
-                },
-            })],
+                }, depth_slice: None,})],
             depth_stencil_attachment: None,
             occlusion_query_set: None,
-            timestamp_writes: None,
-        });
+            timestamp_writes: None, multiview_mask: None,});
         let width = gpu.surface_config.width;
         let height = gpu.surface_config.height;
         let half = width / 2;

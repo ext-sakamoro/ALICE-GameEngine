@@ -396,8 +396,7 @@ mod tests {
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::default(),
             compatible_surface: None,
-            force_fallback_adapter: false,
-        }))
+            force_fallback_adapter: false, apply_limit_buckets: false,}))
         .map_err(|e| format!("no adapter: {e:?}"))?;
         let (device, _queue) =
             pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
@@ -405,8 +404,7 @@ mod tests {
                 required_features: wgpu::Features::empty(),
                 required_limits: wgpu::Limits::downlevel_defaults(),
                 memory_hints: wgpu::MemoryHints::default(),
-                trace: wgpu::Trace::Off,
-            }))
+                trace: wgpu::Trace::Off, default_queue: wgpu::QueueDescriptor::default(), experimental_features: wgpu::ExperimentalFeatures::disabled(),}))
             .map_err(|e| format!("device: {e:?}"))?;
         device.push_error_scope(wgpu::ErrorFilter::Validation);
         let _module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -452,16 +450,14 @@ mod tests {
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::default(),
             compatible_surface: None,
-            force_fallback_adapter: false,
-        }))
+            force_fallback_adapter: false, apply_limit_buckets: false,}))
         .expect("adapter");
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("offscreen"),
             required_features: wgpu::Features::empty(),
             required_limits: wgpu::Limits::downlevel_defaults(),
             memory_hints: wgpu::MemoryHints::default(),
-            trace: wgpu::Trace::Off,
-        }))
+            trace: wgpu::Trace::Off, default_queue: wgpu::QueueDescriptor::default(), experimental_features: wgpu::ExperimentalFeatures::disabled(),}))
         .expect("device");
 
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -508,7 +504,7 @@ mod tests {
             primitive: wgpu::PrimitiveState::default(),
             depth_stencil: None,
             multisample: wgpu::MultisampleState::default(),
-            multiview: None,
+            multiview_mask: None,
             cache: None,
         });
 
@@ -524,8 +520,7 @@ mod tests {
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
+            view_formats: &[], texture_binding_view_dimension: None,});
         let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
 
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -545,12 +540,10 @@ mod tests {
                             a: 1.0,
                         }),
                         store: wgpu::StoreOp::Store,
-                    },
-                })],
+                    }, depth_slice: None,})],
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
-                occlusion_query_set: None,
-            });
+                occlusion_query_set: None, multiview_mask: None,});
             pass.set_pipeline(&pipeline);
             pass.draw(0..3, 0..1);
         }
@@ -585,17 +578,9 @@ mod tests {
         );
         queue.submit(std::iter::once(enc.finish()));
 
-        let slice = readback.slice(..);
-        slice.map_async(wgpu::MapMode::Read, |_| {});
-        device.poll(wgpu::PollType::Wait).unwrap();
-        let data = slice.get_mapped_range();
-
         let off = (32 * 64 + 32) * 4;
-        let r = data[off];
-        let g = data[off + 1];
-        let b = data[off + 2];
-        drop(data);
-        readback.unmap();
+        let [r, g, b] = crate::gpu_wait::read_buffer(&device, &readback, |data| [data[off], data[off + 1], data[off + 2]])
+            .expect("the pixels");
         assert!(
             g > r && g > b,
             "expected green-dominant pixel, got ({r}, {g}, {b})"
