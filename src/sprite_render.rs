@@ -113,14 +113,19 @@ pub fn render_sprite_to_rgba8(
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
         power_preference: wgpu::PowerPreference::default(),
         compatible_surface: None,
-        force_fallback_adapter: false, apply_limit_buckets: false,}))
+        force_fallback_adapter: false,
+        apply_limit_buckets: false,
+    }))
     .map_err(|_| SpriteRenderError::NoAdapter)?;
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
         label: Some("sprite_render"),
         required_features: wgpu::Features::empty(),
         required_limits: wgpu::Limits::downlevel_defaults(),
         memory_hints: wgpu::MemoryHints::default(),
-        trace: wgpu::Trace::Off, default_queue: wgpu::QueueDescriptor::default(), experimental_features: wgpu::ExperimentalFeatures::disabled(),}))
+        trace: wgpu::Trace::Off,
+        default_queue: wgpu::QueueDescriptor::default(),
+        experimental_features: wgpu::ExperimentalFeatures::disabled(),
+    }))
     .map_err(|e| SpriteRenderError::NoDevice(format!("{e:?}")))?;
 
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -168,7 +173,9 @@ pub fn render_sprite_to_rgba8(
         dimension: wgpu::TextureDimension::D2,
         format: wgpu::TextureFormat::Rgba8Unorm,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[], texture_binding_view_dimension: None,});
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
     queue.write_texture(
         wgpu::TexelCopyTextureInfo {
             texture: &atlas,
@@ -304,7 +311,9 @@ pub fn render_sprite_to_rgba8(
         dimension: wgpu::TextureDimension::D2,
         format: wgpu::TextureFormat::Rgba8Unorm,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[], texture_binding_view_dimension: None,});
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
     let view = target.create_view(&wgpu::TextureViewDescriptor::default());
 
     let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -324,10 +333,14 @@ pub fn render_sprite_to_rgba8(
                         a: 1.0,
                     }),
                     store: wgpu::StoreOp::Store,
-                }, depth_slice: None,})],
+                },
+                depth_slice: None,
+            })],
             depth_stencil_attachment: None,
             timestamp_writes: None,
-            occlusion_query_set: None, multiview_mask: None,});
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
         pass.set_pipeline(&pipeline);
         pass.set_bind_group(0, &g0, &[]);
         pass.set_bind_group(1, &g1, &[]);
@@ -367,7 +380,7 @@ pub fn render_sprite_to_rgba8(
     );
     queue.submit(std::iter::once(enc.finish()));
 
-    crate::gpu_wait::read_buffer(device, &readback, |data| {
+    crate::gpu_wait::read_buffer(&device, &readback, |data| {
         // strip the padding of each row
         let mut out = Vec::with_capacity((unpadded_row * height) as usize);
         for row in 0..height {
@@ -553,14 +566,19 @@ fn render_with_wgsl(
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
         power_preference: wgpu::PowerPreference::default(),
         compatible_surface: None,
-        force_fallback_adapter: false, apply_limit_buckets: false,}))
+        force_fallback_adapter: false,
+        apply_limit_buckets: false,
+    }))
     .map_err(|_| SpriteRenderError::NoAdapter)?;
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
         label: Some("glyph_render"),
         required_features: wgpu::Features::empty(),
         required_limits: wgpu::Limits::downlevel_defaults(),
         memory_hints: wgpu::MemoryHints::default(),
-        trace: wgpu::Trace::Off, default_queue: wgpu::QueueDescriptor::default(), experimental_features: wgpu::ExperimentalFeatures::disabled(),}))
+        trace: wgpu::Trace::Off,
+        default_queue: wgpu::QueueDescriptor::default(),
+        experimental_features: wgpu::ExperimentalFeatures::disabled(),
+    }))
     .map_err(|e| SpriteRenderError::NoDevice(format!("{e:?}")))?;
 
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -604,7 +622,9 @@ fn render_with_wgsl(
         dimension: wgpu::TextureDimension::D2,
         format: wgpu::TextureFormat::Rgba8Unorm,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[], texture_binding_view_dimension: None,});
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
     queue.write_texture(
         wgpu::TexelCopyTextureInfo {
             texture: &atlas_tex,
@@ -730,7 +750,9 @@ fn render_with_wgsl(
         dimension: wgpu::TextureDimension::D2,
         format: wgpu::TextureFormat::Rgba8Unorm,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[], texture_binding_view_dimension: None,});
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
     let view = target.create_view(&wgpu::TextureViewDescriptor::default());
     let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
         label: Some("draw"),
@@ -749,10 +771,14 @@ fn render_with_wgsl(
                         a: 1.0,
                     }),
                     store: wgpu::StoreOp::Store,
-                }, depth_slice: None,})],
+                },
+                depth_slice: None,
+            })],
             depth_stencil_attachment: None,
             timestamp_writes: None,
-            occlusion_query_set: None, multiview_mask: None,});
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
         pass.set_pipeline(&pipeline);
         pass.set_bind_group(0, &g0, &[]);
         pass.set_bind_group(1, &g1, &[]);
@@ -790,7 +816,7 @@ fn render_with_wgsl(
     );
     queue.submit(std::iter::once(enc.finish()));
 
-    crate::gpu_wait::read_buffer(device, &readback, |data| {
+    crate::gpu_wait::read_buffer(&device, &readback, |data| {
         // strip the padding of each row
         let mut out = Vec::with_capacity((unpadded_row * height) as usize);
         for row in 0..height {
@@ -1206,7 +1232,9 @@ mod depth_gpu {
                 dimension: wgpu::TextureDimension::D2,
                 format: wgpu::TextureFormat::Rgba8Unorm,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                view_formats: &[], texture_binding_view_dimension: None,});
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            });
             self.queue.write_texture(
                 wgpu::TexelCopyTextureInfo {
                     texture: &texture,
@@ -1350,7 +1378,9 @@ mod depth_gpu {
                             } else {
                                 wgpu::StoreOp::Store
                             },
-                        }, depth_slice: None,})],
+                        },
+                        depth_slice: None,
+                    })],
                     depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                         view: scene.depth(),
                         depth_ops: Some(wgpu::Operations {
@@ -1360,7 +1390,9 @@ mod depth_gpu {
                         stencil_ops: None,
                     }),
                     timestamp_writes: None,
-                    occlusion_query_set: None, multiview_mask: None,});
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
                 if let Some(vbuf) = &vbuf {
                     pass.set_bind_group(0, &frame_bind, &[]);
                     pass.set_vertex_buffer(0, vbuf.slice(..));

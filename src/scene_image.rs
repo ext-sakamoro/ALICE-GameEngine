@@ -15,8 +15,8 @@
 //! loss, or runs out of memory in the wait, is not covered: wgpu 25 handles both inside its own
 //! submit and wait, where it can panic or, for a loss, block.
 
-use crate::hd2d_postfx::Sprite3D;
 use crate::gpu_wait::{read_buffer, wait_for_gpu};
+use crate::hd2d_postfx::Sprite3D;
 use crate::host_read::before_host_read;
 use crate::math::{Mat4, Vec3};
 use crate::sprite_render::{DepthSpriteError, DepthSpriteRenderer, SpriteAtlas};
@@ -254,7 +254,9 @@ impl SceneImageRenderer {
                 dimension: wgpu::TextureDimension::D2,
                 format: FORMAT,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-                view_formats: &[], texture_binding_view_dimension: None,});
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            });
             let readback = device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("scene image readback"),
                 size: u64::from(stride) * u64::from(height),

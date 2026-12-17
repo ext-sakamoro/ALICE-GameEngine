@@ -317,10 +317,14 @@ fn fs_main(@location(0) color: vec3<f32>) -> @location(0) vec4<f32> {
                 ops: wgpu::Operations {
                     load: wgpu::LoadOp::Load, // 3D scene を保持
                     store: wgpu::StoreOp::Store,
-                }, depth_slice: None,})],
+                },
+                depth_slice: None,
+            })],
             depth_stencil_attachment: None,
             timestamp_writes: None,
-            occlusion_query_set: None, multiview_mask: None,});
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
         pass.set_pipeline(&pipeline);
         pass.set_vertex_buffer(0, vb.slice(..));
         pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint16);
