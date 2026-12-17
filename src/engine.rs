@@ -282,7 +282,9 @@ impl Engine {
     }
 
     /// Why the engine stopped on its own, if it did: a physics step the world
-    /// refused or faulted. `None` while running and after [`Self::stop`].
+    /// refused, faulted or took out of the fixed-point range. Set when
+    /// [`Self::frame`] stops the engine, kept through [`Self::stop`], and
+    /// cleared by [`Self::init`].
     #[must_use]
     pub const fn error(&self) -> Option<&crate::ecs::GameEngineError> {
         self.error.as_ref()

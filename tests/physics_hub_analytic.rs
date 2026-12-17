@@ -741,12 +741,16 @@ fn state_bits(w: &PhysicsWorld, b: BodyHandle) -> [u32; 6] {
 #[test]
 fn accumulator_is_frame_rate_independent() {
     let (mut a, _, ba) = scene(32);
-    assert_eq!(a.update(0.25), 16, "0.25 s = 16 steps of 1/64");
+    assert_eq!(
+        a.update(0.25).expect("physics step"),
+        16,
+        "0.25 s = 16 steps of 1/64"
+    );
 
     let (mut b, _, bb) = scene(32);
     let mut steps = 0;
     for _ in 0..16 {
-        steps += b.update(1.0 / 64.0);
+        steps += b.update(1.0 / 64.0).expect("physics step");
     }
     assert_eq!(steps, 16);
 
