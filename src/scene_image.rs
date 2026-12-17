@@ -121,8 +121,31 @@ impl From<DepthSpriteError> for SceneImageError {
     }
 }
 
+/// What does the drawing, as far as the driver says
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SceneAdapterKind {
+    /// Graphics hardware
+    Hardware,
+    /// The processor alone
+    Software,
+    /// The driver does not say, or the hardware is another machine's, seen through a virtual one
+    Unknown,
+}
+
+/// The adapter a renderer draws on
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct SceneAdapter {
+    /// The name the driver gives
+    pub name: String,
+    /// What does the drawing
+    pub kind: SceneAdapterKind,
+}
+
 /// Draws scene images of one size on its own device
 pub struct SceneImageRenderer {
+    adapter: SceneAdapter,
     device: wgpu::Device,
     queue: wgpu::Queue,
     lost: Arc<Mutex<Option<String>>>,
@@ -136,6 +159,16 @@ pub struct SceneImageRenderer {
     stride: u32,
     width: u32,
     height: u32,
+}
+
+const fn adapter_kind(device: wgpu::DeviceType) -> SceneAdapterKind {
+    match device {
+        wgpu::DeviceType::DiscreteGpu | wgpu::DeviceType::IntegratedGpu => {
+            SceneAdapterKind::Hardware
+        }
+        wgpu::DeviceType::Cpu => SceneAdapterKind::Software,
+        wgpu::DeviceType::VirtualGpu | wgpu::DeviceType::Other => SceneAdapterKind::Unknown,
+    }
 }
 
 /// The loss the device has reported
@@ -189,6 +222,7 @@ impl SceneImageRenderer {
         let adapter =
             pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
                 .map_err(|e| none(e.to_string()))?;
+        let info = adapter.get_info();
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("scene image"),
             required_limits,
@@ -231,6 +265,10 @@ impl SceneImageRenderer {
         })?;
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
         Ok(Self {
+            adapter: SceneAdapter {
+                name: info.name,
+                kind: adapter_kind(info.device_type),
+            },
             device,
             queue,
             lost,
@@ -244,6 +282,12 @@ impl SceneImageRenderer {
             width,
             height,
         })
+    }
+
+    /// What this renderer draws on
+    #[must_use]
+    pub const fn adapter(&self) -> &SceneAdapter {
+        &self.adapter
     }
 
     /// Uploads a `width` x `height` RGBA8 image (rows top first) and returns its id, the
@@ -379,6 +423,22 @@ fn wait(device: &wgpu::Device) -> Result<(), SceneImageError> {
 mod tests {
     use super::*;
     use crate::vrm_render::ToonParams;
+
+    #[test]
+    fn scene_image_names_every_device_type() {
+        use wgpu::DeviceType::{Cpu, DiscreteGpu, IntegratedGpu, Other, VirtualGpu};
+        let kinds = [DiscreteGpu, IntegratedGpu, VirtualGpu, Cpu, Other].map(adapter_kind);
+        assert_eq!(
+            kinds,
+            [
+                SceneAdapterKind::Hardware,
+                SceneAdapterKind::Hardware,
+                SceneAdapterKind::Unknown,
+                SceneAdapterKind::Software,
+                SceneAdapterKind::Unknown,
+            ]
+        );
+    }
 
     /// A device that takes images up to 256 wide reports a validation error for 300: it is
     /// returned (the uncaptured-error handler would panic), and 200 works

@@ -20,7 +20,7 @@ mod gpu {
     use alice_game_engine::hd2d_postfx::Sprite3D;
     use alice_game_engine::math::Vec3;
     use alice_game_engine::scene_image::{
-        SceneCamera, SceneImage, SceneImageError, SceneImageRenderer,
+        SceneAdapterKind, SceneCamera, SceneImage, SceneImageError, SceneImageRenderer,
     };
     use alice_game_engine::vrm_render::{ToonParams, ToonPart};
     use std::collections::BTreeSet;
@@ -531,6 +531,24 @@ mod gpu {
         ] {
             assert!(count > 1000, "{what}: {count} pixels compared");
         }
+    }
+
+    /// The software drivers are known by name: Mesa's gives "llvmpipe", Google's "SwiftShader",
+    /// Windows' "Microsoft Basic Render Driver"
+    #[test]
+    #[ignore = "needs a working GPU adapter"]
+    fn the_adapter_says_if_it_is_software() {
+        let screen = Screen::new(130, 70);
+        let adapter = screen.renderer.adapter();
+        println!("scene_image: adapter {adapter:?}");
+        assert!(!adapter.name.is_empty());
+        let known = ["llvmpipe", "SwiftShader", "Microsoft Basic Render"];
+        let software = known.iter().any(|n| adapter.name.contains(n));
+        assert_eq!(
+            adapter.kind == SceneAdapterKind::Software,
+            software,
+            "{adapter:?}"
+        );
     }
 
     #[test]

@@ -1013,7 +1013,7 @@ step "scene-image-mutants.yml / mutants: The images and what was compared"
   gh_step scene-image-mutants.yml.mutants
 (
   set -o pipefail
-  cargo test --features gpu --test scene_image -- --include-ignored --nocapture 2>&1 | python3 scripts/min_passed.py --no-ignored scene_image=6
+  cargo test --features gpu --test scene_image -- --include-ignored --nocapture 2>&1 | python3 scripts/min_passed.py --no-ignored scene_image=7
 )
 )
 else
@@ -1046,8 +1046,8 @@ step "ci.yml / gpu-oracle: GPU tests (--include-ignored)"
   python3 scripts/test_gated_tests.py
   python3 scripts/gated_tests.py
   cargo test --features gpu --lib hd2d_postfx -- --include-ignored 2>&1 | python3 scripts/min_passed.py --no-ignored lib=15
-  cargo test --features gpu --lib scene_image -- --include-ignored 2>&1 | python3 scripts/min_passed.py --no-ignored lib=4
-  cargo test --features gpu --test vrm_render --test vrm_mtoon --test vrm_render_parts --test vrm_face_paint --test vrm_outline --test vrm_surface --test vrm_render_target --test vrm_render_persistent --test vrm_terms --test vrm_alpha_mask --test vrm_linear_light --test vrm_receive --test vrm_terms_teeth --test depth_sprite_scene --test depth_sprite_corners --test scene_image -- --include-ignored 2>&1 | python3 scripts/min_passed.py --no-ignored vrm_render=4 vrm_mtoon=5 vrm_render_parts=3 vrm_face_paint=5 vrm_outline=8 vrm_surface=13 vrm_render_target=4 vrm_render_persistent=4 vrm_terms=6 vrm_alpha_mask=3 vrm_linear_light=3 vrm_receive=3 vrm_terms_teeth=6 depth_sprite_scene=9 depth_sprite_corners=8 scene_image=6
+  cargo test --features gpu --lib scene_image -- --include-ignored 2>&1 | python3 scripts/min_passed.py --no-ignored lib=5
+  cargo test --features gpu --test vrm_render --test vrm_mtoon --test vrm_render_parts --test vrm_face_paint --test vrm_outline --test vrm_surface --test vrm_render_target --test vrm_render_persistent --test vrm_terms --test vrm_alpha_mask --test vrm_linear_light --test vrm_receive --test vrm_terms_teeth --test depth_sprite_scene --test depth_sprite_corners --test scene_image -- --include-ignored 2>&1 | python3 scripts/min_passed.py --no-ignored vrm_render=4 vrm_mtoon=5 vrm_render_parts=3 vrm_face_paint=5 vrm_outline=8 vrm_surface=13 vrm_render_target=4 vrm_render_persistent=4 vrm_terms=6 vrm_alpha_mask=3 vrm_linear_light=3 vrm_receive=3 vrm_terms_teeth=6 depth_sprite_scene=9 depth_sprite_corners=8 scene_image=7
 )
 )
 
