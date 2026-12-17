@@ -888,8 +888,8 @@ impl PhysicsWorld {
     /// # Errors
     ///
     /// The first fixed step the inner world refuses or faults
-    /// ([`GameEngineError::PhysicsStep`]), or the first that leaves the
-    /// fixed-point range ([`GameEngineError::PhysicsOverflow`]); no later step
+    /// ([`GameEngineError::PhysicsStep`]), or the first that raises the inner
+    /// world's overflow flag ([`GameEngineError::PhysicsOverflow`]); no later step
     /// of this call runs and the time left over is dropped.
     pub fn update(&mut self, frame_dt: f32) -> Result<u32, GameEngineError> {
         if !(frame_dt.is_finite() && frame_dt >= 0.0) {
@@ -926,9 +926,12 @@ impl PhysicsWorld {
     /// during it (the world holds the step's result and the contacts are
     /// read from it). Forces applied before the call are used up either way.
     ///
-    /// [`GameEngineError::PhysicsOverflow`] when the step left the range of
-    /// `Fix128` (the world holds the step's result), and from then on for
-    /// every call, which runs nothing and keeps the forces.
+    /// [`GameEngineError::PhysicsOverflow`] when the step raised ALICE-Physics'
+    /// overflow flag (the world holds the step's result), and from then on for
+    /// every call, which runs nothing and keeps the forces. The flag rises when
+    /// a velocity times the step leaves the range of `Fix128`; a position sum
+    /// that leaves the range is not yet detected upstream (the velocity becomes
+    /// zero and no error is reported).
     pub fn step_fixed(&mut self) -> Result<(), GameEngineError> {
         if self.inner.overflow_detected() {
             return Err(GameEngineError::PhysicsOverflow);

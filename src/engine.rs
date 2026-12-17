@@ -282,7 +282,7 @@ impl Engine {
     }
 
     /// Why the engine stopped on its own, if it did: a physics step the world
-    /// refused, faulted or took out of the fixed-point range. Set when
+    /// refused, faulted or flagged as overflowed. Set when
     /// [`Self::frame`] stops the engine, kept through [`Self::stop`], and
     /// cleared by [`Self::init`].
     #[must_use]

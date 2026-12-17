@@ -41,8 +41,9 @@ pub enum GameEngineError {
     /// later step is refused until the fault is cleared.
     #[cfg(feature = "physics")]
     PhysicsStep(alice_physics::world_participant::StepError),
-    /// The rigid integration of the physics world left the range of
-    /// `Fix128` (the inner world's sticky overflow flag). ALICE-Physics still
+    /// The physics world raised its sticky overflow flag: a velocity times the
+    /// step left the range of `Fix128` (a position sum that leaves the range
+    /// is not yet detected upstream and is not reported). ALICE-Physics still
     /// returns `Ok` from such a step, so the engine reads the flag itself: the
     /// step that raised it wrote the world, and every later step is refused
     /// without running.
