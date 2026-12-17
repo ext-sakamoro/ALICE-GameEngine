@@ -1,6 +1,6 @@
 name: scene image mutants
 
-# 12 rebuilds of the crate, so only when a file the drawing goes through changes
+# 13 rebuilds of the crate, so only when a file the drawing goes through changes
 on:
   push:
     branches: ["ci/**"]
@@ -30,6 +30,6 @@ jobs:
       - name: The images and what was compared
         run: |
           set -o pipefail
-          cargo test --features gpu --test scene_image -- --include-ignored --nocapture 2>&1 | python3 scripts/min_passed.py --no-ignored scene_image=6
+          cargo test --features gpu --test scene_image -- --include-ignored --nocapture 2>&1 | python3 scripts/min_passed.py --no-ignored scene_image=7
       - name: Mutants
         run: python3 scripts/scene_image_mutants.py

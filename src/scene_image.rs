@@ -121,8 +121,30 @@ impl From<DepthSpriteError> for SceneImageError {
     }
 }
 
+/// What does the drawing, as far as the driver says
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SceneAdapterKind {
+    /// Graphics hardware
+    Hardware,
+    /// The processor alone
+    Software,
+    /// The driver does not say, or the hardware is another machine's, seen through a virtual one
+    Unknown,
+}
+
+/// The adapter a renderer draws on
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct SceneAdapter {
+    /// The name the driver gives
+    pub name: String,
+    /// What does the drawing
+    pub kind: SceneAdapterKind,
+}
+
 /// Draws scene images of one size on its own device
 pub struct SceneImageRenderer {
+    adapter: SceneAdapter,
     device: wgpu::Device,
     queue: wgpu::Queue,
     lost: Arc<Mutex<Option<String>>>,
@@ -189,6 +211,7 @@ impl SceneImageRenderer {
         let adapter =
             pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
                 .map_err(|e| none(e.to_string()))?;
+        let info = adapter.get_info();
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("scene image"),
             required_limits,
@@ -231,6 +254,18 @@ impl SceneImageRenderer {
         })?;
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
         Ok(Self {
+            adapter: SceneAdapter {
+                name: info.name,
+                kind: match info.device_type {
+                    wgpu::DeviceType::DiscreteGpu | wgpu::DeviceType::IntegratedGpu => {
+                        SceneAdapterKind::Hardware
+                    }
+                    wgpu::DeviceType::Cpu => SceneAdapterKind::Software,
+                    wgpu::DeviceType::VirtualGpu | wgpu::DeviceType::Other => {
+                        SceneAdapterKind::Unknown
+                    }
+                },
+            },
             device,
             queue,
             lost,
@@ -244,6 +279,12 @@ impl SceneImageRenderer {
             width,
             height,
         })
+    }
+
+    /// What this renderer draws on
+    #[must_use]
+    pub const fn adapter(&self) -> &SceneAdapter {
+        &self.adapter
     }
 
     /// Uploads a `width` x `height` RGBA8 image (rows top first) and returns its id, the
