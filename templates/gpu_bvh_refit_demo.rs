@@ -55,14 +55,16 @@ fn main() {
         bvh.levels_bottom_up().len()
     );
 
-    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends: wgpu::Backends::PRIMARY,
-        ..Default::default()
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
     });
     let adapter = match pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
         power_preference: wgpu::PowerPreference::HighPerformance,
         compatible_surface: None,
-        force_fallback_adapter: false, apply_limit_buckets: false,})) {
+        force_fallback_adapter: false,
+        apply_limit_buckets: false,
+    })) {
         Ok(a) => a,
         Err(e) => {
             println!("no compatible adapter ({e:?}); skipping");
@@ -77,7 +79,10 @@ fn main() {
             required_features: wgpu::Features::empty(),
             required_limits: wgpu::Limits::default(),
             memory_hints: wgpu::MemoryHints::default(),
-            trace: wgpu::Trace::Off, default_queue: wgpu::QueueDescriptor::default(), experimental_features: wgpu::ExperimentalFeatures::disabled(),})) {
+            trace: wgpu::Trace::Off,
+            default_queue: wgpu::QueueDescriptor::default(),
+            experimental_features: wgpu::ExperimentalFeatures::disabled(),
+        })) {
             Ok(p) => p,
             Err(e) => {
                 println!("device creation failed ({e:?}); skipping");
@@ -207,7 +212,6 @@ fn main() {
     }
 
     // Read back the root node (index 0) bounds.
-    use std::sync::mpsc;
     let readback_size = std::mem::size_of::<GpuBvhNode>() as u64;
     let readback = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("bvh-readback"),
@@ -220,19 +224,12 @@ fn main() {
     });
     enc.copy_buffer_to_buffer(&nodes_buf, 0, &readback, 0, readback_size);
     queue.submit(std::iter::once(enc.finish()));
-    let slice = readback.slice(..);
-    let (tx, rx) = mpsc::channel();
-    slice.map_async(wgpu::MapMode::Read, move |r| {
-        let _ = tx.send(r);
-    });
-    device.poll(wgpu::PollType::Wait).unwrap();
-    rx.recv().unwrap().unwrap();
-    let bytes = slice.get_mapped_range();
+    // every wait and mapped read of the engine goes through gpu_wait
+    let bytes = alice_game_engine::gpu_wait::read_buffer(&device, &readback, <[u8]>::to_vec)
+        .expect("read back the result");
     let root: &GpuBvhNode = bytemuck::from_bytes(&bytes);
     let r_min = root.bounds_min;
     let r_max = root.bounds_max;
-    drop(bytes);
-    readback.unmap();
 
     println!(
         "root bounds (GPU refit): min=({:.2},{:.2},{:.2}) max=({:.2},{:.2},{:.2})",

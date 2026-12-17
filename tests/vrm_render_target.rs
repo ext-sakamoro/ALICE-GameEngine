@@ -94,7 +94,9 @@ mod gpu {
             dimension: wgpu::TextureDimension::D2,
             format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[], texture_binding_view_dimension: None,});
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
         r.draw_parts_into(parts, CLEAR, &view).unwrap();
         let buf = device.create_buffer(&wgpu::BufferDescriptor {
@@ -122,11 +124,7 @@ mod gpu {
             size,
         );
         queue.submit(Some(enc.finish()));
-        let slice = buf.slice(..);
-        slice.map_async(wgpu::MapMode::Read, |r| r.unwrap());
-        device.poll(wgpu::PollType::Wait).unwrap();
-        let data = slice.get_mapped_range().to_vec();
-        data
+        alice_game_engine::gpu_wait::read_buffer(&device, &buf, <[u8]>::to_vec).expect("read back")
     }
 
     fn pixel(img: &[u8], width: usize, col: usize, row: usize) -> [u8; 4] {

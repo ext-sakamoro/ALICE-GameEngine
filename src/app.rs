@@ -187,7 +187,7 @@ struct WindowedApp {
     state: AppState,
     window: Option<std::sync::Arc<winit::window::Window>>,
     gpu: Option<crate::gpu::GpuContext>,
-    surface: Option<wgpu::Surface<'static>>,
+    surface: Option<crate::window_surface::WindowSurface>,
     timer: FrameTimer,
     engine: Option<Engine>,
     input: crate::input::InputState,
@@ -414,7 +414,7 @@ impl winit::application::ApplicationHandler for WindowedApp {
                 .expect("Failed to create window"),
         );
 
-        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::new_without_display_handle());
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let surface = instance
             .create_surface(window.clone())
             .expect("Failed to create surface");
@@ -430,12 +430,20 @@ impl winit::application::ApplicationHandler for WindowedApp {
         ))
         .expect("Failed to init GPU");
 
+        // the window is shared, so the surface owns its handle and needs no borrowed lifetime;
+        // a lost surface is made anew from the same window
+        let (again_instance, again_window) = (instance.clone(), window.clone());
+        let remake: crate::window_surface::Remake = Box::new(move || {
+            again_instance
+                .create_surface(again_window.clone())
+                .map_err(|e| format!("surface: cannot make it anew: {e}"))
+        });
+        self.surface = Some(crate::window_surface::WindowSurface::new(
+            &gpu_ctx.device,
+            surface,
+            remake,
+        ));
         self.gpu = Some(gpu_ctx);
-
-        // SAFETY: surface outlives gpu_ctx because both are owned by WindowedApp
-        // and dropped together. We transmute the lifetime to 'static.
-        let surface: wgpu::Surface<'static> = unsafe { std::mem::transmute(surface) };
-        self.surface = Some(surface);
 
         let mut engine = Engine::new(self.engine_config.clone());
         let mut bridge = BridgeSystem {
@@ -463,8 +471,8 @@ impl winit::application::ApplicationHandler for WindowedApp {
                 event_loop.exit();
             }
             WindowEvent::Resized(size) => {
-                if let (Some(gpu), Some(surface)) = (&mut self.gpu, &self.surface) {
-                    gpu.resize(surface, size.width.max(1), size.height.max(1));
+                if let (Some(gpu), Some(surface)) = (&mut self.gpu, &mut self.surface) {
+                    surface.resize(gpu, size.width.max(1), size.height.max(1));
                 }
             }
             WindowEvent::KeyboardInput { event, .. } => {
@@ -545,13 +553,22 @@ impl winit::application::ApplicationHandler for WindowedApp {
                 // Render 3D scene + UI overlay
                 if let (Some(gpu), Some(surface), Some(pipeline), Some(vb), Some(ib), Some(bg)) = (
                     &self.gpu,
-                    &self.surface,
+                    &mut self.surface,
                     &self.pipeline,
                     &self.vertex_buffer,
                     &self.index_buffer,
                     &self.bind_group,
                 ) {
-                    if let Ok(output) = surface.get_current_texture() {
+                    let frame = match surface.next_frame(gpu) {
+                        Ok(frame) => frame,
+                        Err(reason) => {
+                            log::error!("window: no more images: {reason}");
+                            self.state = AppState::Exiting;
+                            event_loop.exit();
+                            None
+                        }
+                    };
+                    if let Some(output) = frame {
                         let view = output
                             .texture
                             .create_view(&wgpu::TextureViewDescriptor::default());
@@ -577,10 +594,14 @@ impl winit::application::ApplicationHandler for WindowedApp {
                                             a: 1.0,
                                         }),
                                         store: wgpu::StoreOp::Store,
-                                    }, depth_slice: None,})],
+                                    },
+                                    depth_slice: None,
+                                })],
                                 depth_stencil_attachment: None,
                                 timestamp_writes: None,
-                                occlusion_query_set: None, multiview_mask: None,});
+                                occlusion_query_set: None,
+                                multiview_mask: None,
+                            });
                             pass.set_pipeline(pipeline);
                             pass.set_bind_group(0, bg, &[]);
                             pass.set_vertex_buffer(0, vb.slice(..));
@@ -602,7 +623,7 @@ impl winit::application::ApplicationHandler for WindowedApp {
                         }
 
                         gpu.queue.submit(std::iter::once(encoder.finish()));
-                        output.present();
+                        gpu.queue.present(output);
                     }
                 }
 
