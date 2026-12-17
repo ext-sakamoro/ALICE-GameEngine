@@ -33,7 +33,7 @@ fn world_with_gravity(gravity: glam::Vec3) -> PhysicsWorld {
 fn run(world: &mut PhysicsWorld, seconds: f32) {
     let steps = (seconds * 60.0) as u32;
     for _ in 0..steps {
-        world.step_fixed();
+        world.step_fixed().expect("physics step");
     }
 }
 
@@ -79,7 +79,7 @@ fn scene_cone_twist() {
     world.set_velocity(thigh, glam::Vec3::new(4.0, 0.0, 0.0));
     let mut widest = 0.0_f32;
     for _ in 0..120 {
-        world.step_fixed();
+        world.step_fixed().expect("physics step");
         let dir = world
             .position(thigh)
             .unwrap_or_default()

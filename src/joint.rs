@@ -256,7 +256,7 @@ mod tests {
 
     fn run(w: &mut PhysicsWorld, steps: u32) {
         for _ in 0..steps {
-            w.step_fixed();
+            w.step_fixed().expect("physics step");
         }
     }
 
@@ -310,7 +310,7 @@ mod tests {
         let steps = 6000;
         let mut sum = 0.0_f64;
         for _ in 0..steps {
-            w.step_fixed();
+            w.step_fixed().expect("physics step");
             sum += f64::from(w.position(b).unwrap().y);
         }
         let mean = sum / f64::from(steps);
@@ -327,7 +327,7 @@ mod tests {
             .unwrap();
         let mut lowest = 0.0_f32;
         for _ in 0..120 {
-            w.step_fixed();
+            w.step_fixed().expect("physics step");
             let p = w.position(b).unwrap();
             assert!((p.length() - 2.0).abs() < 1e-2, "arm {p:?}");
             lowest = lowest.min(p.y);
@@ -384,7 +384,7 @@ mod tests {
         w.set_velocity(b, G::new(4.0, 0.0, 0.0));
         let mut widest = 0.0_f32;
         for _ in 0..120 {
-            w.step_fixed();
+            w.step_fixed().expect("physics step");
             let p = w.position(b).unwrap();
             widest = widest.max(p.normalize().dot(G::NEG_Y).clamp(-1.0, 1.0).acos());
             assert!((p.length() - 1.0).abs() < 2e-2, "arm {p:?}");

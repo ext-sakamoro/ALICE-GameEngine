@@ -347,7 +347,12 @@ impl McpHandler {
                     ctx.time.tick(1.0 / 60.0);
                     #[cfg(feature = "physics")]
                     {
-                        fixed_steps += u64::from(ctx.physics.update(1.0 / 60.0));
+                        match ctx.physics.update(1.0 / 60.0) {
+                            Ok(n) => fixed_steps += u64::from(n),
+                            Err(e) => {
+                                return McpResponse::error(id, -32000, &e.to_string());
+                            }
+                        }
                     }
                 }
                 McpResponse::success(
@@ -720,5 +725,42 @@ mod tests {
         let resp = McpHandler::handle(&req, &mut ctx).expect("ping must be answered");
         assert_eq!(resp.result, Some(serde_json::json!({})));
         assert!(resp.error.is_none());
+    }
+
+    /// A `physics_step` whose world step leaves the `Fix128` range answers
+    /// with error -32000 and no result. Scene: no gravity, one body moving at
+    /// 8e18 m/s, a fixed step h = 2 s with 1 substep, so `physics_step` runs
+    /// one world step per 120 frames. The XPBD prediction's product v·h =
+    /// 1.6e19 m is past the integer range of `Fix128` (|x| < 2⁶³ ≈ 9.22e18),
+    /// so the first world step raises the flag; 240 frames ask for two.
+    #[cfg(feature = "physics")]
+    #[test]
+    fn physics_step_reports_an_out_of_range_world() {
+        use crate::physics3d::{BodyDesc, Broadphase, PhysicsConfig, PhysicsWorld};
+        let mut ctx = EngineContext::new();
+        ctx.physics = PhysicsWorld::new(PhysicsConfig {
+            gravity: glam::Vec3::ZERO,
+            fixed_dt: 2.0,
+            max_steps_per_update: 4,
+            substeps: 1,
+            broadphase: Broadphase::DynamicTree,
+        });
+        let mut body = BodyDesc::dynamic(glam::Vec3::ZERO, 1.0, 1.0);
+        body.velocity = glam::Vec3::new(8.0e18, 0.0, 0.0);
+        ctx.physics.add_body(body);
+        let req = McpRequest {
+            jsonrpc: "2.0".to_string(),
+            id: Some(7),
+            method: "tools/call".to_string(),
+            params: serde_json::json!({"name": "physics_step", "arguments": {"frames": 240}}),
+        };
+        let resp = McpHandler::handle(&req, &mut ctx).expect("a call with an id is answered");
+        assert!(
+            resp.result.is_none(),
+            "no success for a failed step: {resp:?}"
+        );
+        let err = resp.error.expect("an error response");
+        assert_eq!(err.code, -32000);
+        assert!(err.message.contains("fixed-point range"), "{}", err.message);
     }
 }

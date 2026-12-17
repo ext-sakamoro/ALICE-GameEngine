@@ -111,7 +111,7 @@ fn free_fall_default_config_matches_closed_form() {
     let h = dt / f64::from(cfg.substeps);
     let n = 60_u32;
     for _ in 0..n {
-        w.step_fixed();
+        w.step_fixed().expect("physics step");
     }
     let t = f64::from(n) * dt;
 
@@ -153,7 +153,7 @@ fn free_fall_error_is_bounded_by_substep_length() {
         ));
         let n = 64_u32;
         for _ in 0..n {
-            w.step_fixed();
+            w.step_fixed().expect("physics step");
         }
         let t = f64::from(n) * f64::from(dt);
         let h = h_of(&w);
@@ -211,7 +211,7 @@ fn projectile_range_matches_closed_form() {
     let mut prev = pos(&w, b);
     let mut landing_x = None;
     for _ in 0..600 {
-        w.step_fixed();
+        w.step_fixed().expect("physics step");
         let p = pos(&w, b);
         if prev.y > 0.0 && p.y <= 0.0 {
             let (y0, y1) = (f64::from(prev.y), f64::from(p.y));
@@ -268,7 +268,7 @@ fn impulse_changes_velocity_by_j_over_m_and_accumulates() {
         "impulses add: {v2:?}"
     );
 
-    w.step_fixed();
+    w.step_fixed().expect("physics step");
     let v3 = vel(&w, b);
     let p3 = pos(&w, b);
     assert!(
@@ -317,7 +317,7 @@ fn constant_force_reapplied_each_step_gives_f_over_m_t() {
     let k = 30_u32;
     for _ in 0..k {
         assert!(w.apply_force(b, Vec3::new(f as f32, 0.0, 0.0)));
-        w.step_fixed();
+        w.step_fixed().expect("physics step");
     }
     let dt = f64::from(dt);
     let t = f64::from(k) * dt;
@@ -338,7 +338,7 @@ fn constant_force_reapplied_each_step_gives_f_over_m_t() {
     );
 
     for _ in 0..10 {
-        w.step_fixed();
+        w.step_fixed().expect("physics step");
     }
     let v_after = f64::from(vel(&w, b).x);
     assert!(
@@ -409,7 +409,7 @@ fn damping_is_fraction_lost_per_second() {
 
 fn while_steps(w: &mut PhysicsWorld, n: u32) {
     for _ in 0..n {
-        w.step_fixed();
+        w.step_fixed().expect("physics step");
     }
 }
 
@@ -586,7 +586,7 @@ fn body_resting_on_ground_does_not_drift_and_sleeps() {
     let bound = G * h * h + 0.5 * 16.0 * EPS32;
     let mut max_dev = 0.0_f64;
     for _ in 0..300 {
-        w.step_fixed();
+        w.step_fixed().expect("physics step");
         max_dev = max_dev.max((f64::from(pos(&w, b).y) - 0.5).abs());
     }
     assert!(
@@ -658,7 +658,7 @@ fn pendulum_small_amplitude_period() {
     let mut crossings: Vec<f64> = Vec::new();
     let mut amp_last = 0.0_f64;
     for _ in 0..600 {
-        w.step_fixed();
+        w.step_fixed().expect("physics step");
         t += dtf;
         let x = f64::from(pos(&w, bob).x);
         if crossings.len() >= 3 {
@@ -741,12 +741,16 @@ fn state_bits(w: &PhysicsWorld, b: BodyHandle) -> [u32; 6] {
 #[test]
 fn accumulator_is_frame_rate_independent() {
     let (mut a, _, ba) = scene(32);
-    assert_eq!(a.update(0.25), 16, "0.25 s = 16 steps of 1/64");
+    assert_eq!(
+        a.update(0.25).expect("physics step"),
+        16,
+        "0.25 s = 16 steps of 1/64"
+    );
 
     let (mut b, _, bb) = scene(32);
     let mut steps = 0;
     for _ in 0..16 {
-        steps += b.update(1.0 / 64.0);
+        steps += b.update(1.0 / 64.0).expect("physics step");
     }
     assert_eq!(steps, 16);
 
@@ -772,9 +776,9 @@ fn accumulator_is_frame_rate_independent() {
 fn accumulator_carries_the_remainder() {
     let (mut w, _, b) = scene(8);
     let u = 1.0_f32 / 64.0;
-    assert_eq!(w.update(1.5 * u), 1);
-    assert_eq!(w.update(0.25 * u), 0);
-    assert_eq!(w.update(0.25 * u), 1);
+    assert_eq!(w.update(1.5 * u).expect("physics step"), 1);
+    assert_eq!(w.update(0.25 * u).expect("physics step"), 0);
+    assert_eq!(w.update(0.25 * u).expect("physics step"), 1);
     let (mut r, _, rb) = scene(8);
     while_steps(&mut r, 2);
     assert_eq!(
@@ -791,7 +795,7 @@ fn accumulator_carries_the_remainder() {
 #[test]
 fn accumulator_respects_max_steps_per_update() {
     let (mut w, _, b) = scene(4);
-    assert_eq!(w.update(10.0 / 64.0), 4);
+    assert_eq!(w.update(10.0 / 64.0).expect("physics step"), 4);
     let (mut r, _, rb) = scene(4);
     while_steps(&mut r, 4);
     assert_eq!(state_bits(&w, b), state_bits(&r, rb));
@@ -841,7 +845,7 @@ fn handles_survive_swap_remove_and_never_alias() {
 
     // The moved body still answers to its own handle when driven.
     assert!(w.apply_impulse(c, Vec3::new(0.0, 1.0, 0.0)));
-    w.step_fixed();
+    w.step_fixed().expect("physics step");
     assert_eq!(vel(&w, a), Vec3::ZERO, "impulse on c must not reach a");
     assert!(
         (vel(&w, c).y - 1.0).abs() <= 16.0 * f32::EPSILON,
@@ -921,7 +925,7 @@ fn contact_normal_points_from_a_to_b() {
             let x = w.add_body(p);
             (x, w.add_body(q))
         };
-        w.step_fixed();
+        w.step_fixed().expect("physics step");
         assert_normals_point_a_to_b(&w, x, y);
     }
 
@@ -1036,9 +1040,17 @@ fn default_config_values() {
 #[test]
 fn time_beyond_max_steps_is_dropped() {
     let (mut w, _, _) = scene(4);
-    assert_eq!(w.update(10.0 / 64.0), 4);
-    assert_eq!(w.update(0.0), 0, "left-over 6/64 s is dropped");
-    assert_eq!(w.update(1.0 / 64.0), 1, "a normal frame runs one step");
+    assert_eq!(w.update(10.0 / 64.0).expect("physics step"), 4);
+    assert_eq!(
+        w.update(0.0).expect("physics step"),
+        0,
+        "left-over 6/64 s is dropped"
+    );
+    assert_eq!(
+        w.update(1.0 / 64.0).expect("physics step"),
+        1,
+        "a normal frame runs one step"
+    );
 }
 
 // ---------------------------------------------------------------------------

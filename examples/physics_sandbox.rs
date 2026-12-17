@@ -28,7 +28,7 @@ fn main() {
 
     println!("Simulating 10 s at 60 fps...");
     for frame in 0..600 {
-        world.update(1.0 / 60.0);
+        world.update(1.0 / 60.0).expect("physics step");
         if frame % 60 == 0 {
             let sleeping = balls
                 .iter()
