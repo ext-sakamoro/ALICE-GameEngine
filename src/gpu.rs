@@ -143,8 +143,7 @@ impl GpuContext {
             .request_adapter(&wgpu::RequestAdapterOptions {
                 power_preference: power,
                 compatible_surface: Some(surface),
-                force_fallback_adapter: false,
-            })
+                force_fallback_adapter: false, apply_limit_buckets: false,})
             .await
             .map_err(|e| format!("No suitable GPU adapter: {e}"))?;
 
@@ -154,8 +153,7 @@ impl GpuContext {
                 required_features: wgpu::Features::empty(),
                 required_limits: wgpu::Limits::default(),
                 memory_hints: wgpu::MemoryHints::default(),
-                trace: wgpu::Trace::Off,
-            })
+                trace: wgpu::Trace::Off, default_queue: wgpu::QueueDescriptor::default(), experimental_features: wgpu::ExperimentalFeatures::disabled(),})
             .await
             .map_err(|e| format!("Device creation failed: {e}"))?;
 
@@ -163,7 +161,7 @@ impl GpuContext {
         let format = surface_caps
             .formats
             .iter()
-            .find(|f| f.is_srgb())
+            .find(|f| wgpu::TextureFormat::is_srgb(f))
             .copied()
             .unwrap_or(surface_caps.formats[0]);
 
@@ -179,8 +177,7 @@ impl GpuContext {
             },
             alpha_mode: surface_caps.alpha_modes[0],
             view_formats: vec![],
-            desired_maximum_frame_latency: 2,
-        };
+            desired_maximum_frame_latency: 2, color_space: wgpu::SurfaceColorSpace::Auto,};
         surface.configure(&device, &surface_config);
 
         Ok(Self {
@@ -340,38 +337,16 @@ impl GpuContext {
                 mapped_at_creation: false,
             });
             encoder.copy_buffer_to_buffer(target, 0, &staging, 0, size);
-            (staging, size)
+            staging
         });
 
         self.queue.submit(std::iter::once(encoder.finish()));
 
-        if let Some((staging, size)) = staging {
-            let slice = staging.slice(..);
-            let (sender, receiver) = std::sync::mpsc::channel();
-            slice.map_async(wgpu::MapMode::Read, move |result| {
-                let _ = sender.send(result);
-            });
-            self.device
-                .poll(wgpu::PollType::Wait)
-                .map_err(|e| e.to_string())?;
-            receiver
-                .recv()
-                .map_err(|e| e.to_string())?
-                .map_err(|e| e.to_string())?;
-            let data = slice.get_mapped_range().to_vec();
-            drop(data);
-            let _ = size;
-            let copy = {
-                let view = staging.slice(..).get_mapped_range();
-                view.to_vec()
-            };
-            staging.unmap();
-            Ok(copy)
+        if let Some(staging) = staging {
+            read_buffer(&self.device, &staging, <[u8]>::to_vec)
         } else {
-            // No readback requested: still poll so the queue drains.
-            self.device
-                .poll(wgpu::PollType::Wait)
-                .map_err(|e| e.to_string())?;
+            // No readback requested: still wait so the queue drains.
+            wait_for_gpu(&self.device)?;
             Ok(Vec::new())
         }
     }
@@ -398,8 +373,7 @@ impl GpuContext {
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba8UnormSrgb,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
+            view_formats: &[], texture_binding_view_dimension: None,});
         self.queue.write_texture(
             wgpu::TexelCopyTextureInfo {
                 texture: &texture,
@@ -437,9 +411,7 @@ impl GpuContext {
         surface: &wgpu::Surface<'_>,
         clear_color: Color,
     ) -> Result<(), String> {
-        let output = surface
-            .get_current_texture()
-            .map_err(|e| format!("Surface error: {e}"))?;
+        let output = frame_now(&self.device, surface)?;
         let view = output
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
@@ -459,12 +431,10 @@ impl GpuContext {
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a }),
                         store: wgpu::StoreOp::Store,
-                    },
-                })],
+                    }, depth_slice: None,})],
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
-                occlusion_query_set: None,
-            });
+                occlusion_query_set: None, multiview_mask: None,});
         }
         self.queue.submit(std::iter::once(encoder.finish()));
         output.present();
@@ -487,9 +457,7 @@ impl GpuContext {
         bind_group: &wgpu::BindGroup,
         clear_color: Color,
     ) -> Result<(), String> {
-        let output = surface
-            .get_current_texture()
-            .map_err(|e| format!("Surface error: {e}"))?;
+        let output = frame_now(&self.device, surface)?;
         let view = output
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
@@ -509,12 +477,10 @@ impl GpuContext {
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a }),
                         store: wgpu::StoreOp::Store,
-                    },
-                })],
+                    }, depth_slice: None,})],
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
-                occlusion_query_set: None,
-            });
+                occlusion_query_set: None, multiview_mask: None,});
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, bind_group, &[]);
             pass.set_vertex_buffer(0, vertex_buffer.slice(..));

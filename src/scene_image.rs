@@ -16,6 +16,7 @@
 //! submit and wait, where it can panic or, for a loss, block.
 
 use crate::hd2d_postfx::Sprite3D;
+use crate::gpu_wait::{read_buffer, wait_for_gpu};
 use crate::host_read::before_host_read;
 use crate::math::{Mat4, Vec3};
 use crate::sprite_render::{DepthSpriteError, DepthSpriteRenderer, SpriteAtlas};
@@ -186,11 +187,11 @@ fn checked<T>(
     if let Some(e) = loss(lost) {
         return Err(SceneImageError::Device(e));
     }
-    device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
-    device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+    let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let out = f();
-    let validation = pollster::block_on(device.pop_error_scope());
-    let memory = pollster::block_on(device.pop_error_scope());
+    let validation = pollster::block_on(validation.pop());
+    let memory = pollster::block_on(memory.pop());
     let reported = validation.or(memory).map(|e| e.to_string());
     match loss(lost).or(reported) {
         Some(e) => Err(SceneImageError::Device(e)),
@@ -253,8 +254,7 @@ impl SceneImageRenderer {
                 dimension: wgpu::TextureDimension::D2,
                 format: FORMAT,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-                view_formats: &[],
-            });
+                view_formats: &[], texture_binding_view_dimension: None,});
             let readback = device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("scene image readback"),
                 size: u64::from(stride) * u64::from(height),
@@ -353,7 +353,7 @@ impl SceneImageRenderer {
                 &images,
                 &self.view,
             )?;
-            wait(&self.device)
+            wait_for_gpu(&self.device).map_err(SceneImageError::Device)
         });
         if matches!(pass, Err(SceneImageError::Device(_))) && loss(&self.lost).is_none() {
             self.toon.forget_kept();
@@ -390,33 +390,16 @@ impl SceneImageRenderer {
         );
         before_host_read(&self.device, &mut encoder);
         self.queue.submit(Some(encoder.finish()));
-        let slice = self.readback.slice(..);
-        let (tx, rx) = std::sync::mpsc::channel();
-        slice.map_async(wgpu::MapMode::Read, move |r| {
-            // the receiver is gone only when `wait` below has failed, which is returned
-            let _ = tx.send(r);
-        });
-        wait(&self.device)?;
-        rx.recv()
-            .map_err(|e| RenderError::Readback(e.to_string()))?
-            .map_err(|e| RenderError::Readback(e.to_string()))?;
         let row = self.width as usize * 4;
-        let rgba = slice
-            .get_mapped_range()
-            .chunks_exact(self.stride as usize)
-            .flat_map(|r| &r[..row])
-            .copied()
-            .collect();
-        self.readback.unmap();
-        Ok(rgba)
+        read_buffer(&self.device, &self.readback, |bytes| {
+            bytes
+                .chunks_exact(self.stride as usize)
+                .flat_map(|r| &r[..row])
+                .copied()
+                .collect()
+        })
+        .map_err(SceneImageError::Device)
     }
-}
-
-fn wait(device: &wgpu::Device) -> Result<(), SceneImageError> {
-    device
-        .poll(wgpu::PollType::Wait)
-        .map(|_| ())
-        .map_err(|e| SceneImageError::Device(e.to_string()))
 }
 
 #[cfg(test)]

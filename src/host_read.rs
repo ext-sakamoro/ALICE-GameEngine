@@ -17,7 +17,9 @@ pub fn before_host_read(device: &wgpu::Device, encoder: &mut wgpu::CommandEncode
     // SAFETY: the handle is only cloned to record into an encoder of the same device, which
     // outlives the call; it is never used to destroy anything
     let raw = unsafe {
-        device.as_hal::<wgpu::hal::api::Vulkan, _, _>(|d| d.map(|d| d.raw_device().clone()))
+        device
+            .as_hal::<wgpu::hal::api::Vulkan>()
+            .map(|d| d.raw_device().clone())
     };
     let Some(raw) = raw else {
         return;

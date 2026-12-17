@@ -152,8 +152,7 @@ impl VirtualShadowGpu {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                 | wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
+            view_formats: &[], texture_binding_view_dimension: None,});
         let atlas_view = atlas_texture.create_view(&wgpu::TextureViewDescriptor {
             label: Some("alice-virtual-shadow-atlas-view"),
             ..Default::default()
@@ -242,8 +241,7 @@ impl VirtualShadowGpu {
                     stencil_ops: None,
                 }),
                 timestamp_writes: None,
-                occlusion_query_set: None,
-            });
+                occlusion_query_set: None, multiview_mask: None,});
             pass.set_viewport(vx, vy, vw, vh, 0.0, 1.0);
             draw_callback(&mut pass);
         }
