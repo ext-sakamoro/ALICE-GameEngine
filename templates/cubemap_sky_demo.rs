@@ -13,14 +13,16 @@ use alice_game_engine::sky::AtmosphereParams;
 fn main() {
     println!("=== Cubemap Sky GPU Demo ===");
 
-    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends: wgpu::Backends::PRIMARY,
-        ..Default::default()
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
     });
     let adapter = match pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
         power_preference: wgpu::PowerPreference::HighPerformance,
         compatible_surface: None,
-        force_fallback_adapter: false, apply_limit_buckets: false,})) {
+        force_fallback_adapter: false,
+        apply_limit_buckets: false,
+    })) {
         Ok(a) => a,
         Err(e) => {
             println!("no compatible adapter ({e:?}); skipping");
@@ -35,7 +37,10 @@ fn main() {
             required_features: wgpu::Features::empty(),
             required_limits: wgpu::Limits::default(),
             memory_hints: wgpu::MemoryHints::default(),
-            trace: wgpu::Trace::Off, default_queue: wgpu::QueueDescriptor::default(), experimental_features: wgpu::ExperimentalFeatures::disabled(),})) {
+            trace: wgpu::Trace::Off,
+            default_queue: wgpu::QueueDescriptor::default(),
+            experimental_features: wgpu::ExperimentalFeatures::disabled(),
+        })) {
             Ok(p) => p,
             Err(e) => {
                 println!("device creation failed ({e:?}); skipping");
@@ -92,15 +97,9 @@ fn main() {
     );
     queue.submit(std::iter::once(encoder.finish()));
 
-    use std::sync::mpsc;
-    let slice = readback.slice(..);
-    let (tx, rx) = mpsc::channel();
-    slice.map_async(wgpu::MapMode::Read, move |r| {
-        let _ = tx.send(r);
-    });
-    device.poll(wgpu::PollType::Wait).unwrap();
-    rx.recv().unwrap().unwrap();
-    let data = slice.get_mapped_range();
+    // every wait and mapped read of the engine goes through gpu_wait
+    let data = alice_game_engine::gpu_wait::read_buffer(&device, &readback, <[u8]>::to_vec)
+        .expect("read back the result");
 
     let face_names = ["+X", "-X", "+Y", "-Y", "+Z", "-Z"];
     let mut any_nonzero = false;
@@ -121,8 +120,6 @@ fn main() {
             face_names[face], r, g, b
         );
     }
-    drop(data);
-    readback.unmap();
 
     if any_nonzero {
         println!("sky shader populated the cubemap — GPU dispatch verified.");
