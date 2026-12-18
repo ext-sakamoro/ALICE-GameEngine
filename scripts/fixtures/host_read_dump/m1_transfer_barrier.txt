@@ -1,0 +1,105 @@
+Thread 0, Frame 0:
+vkBeginCommandBuffer(commandBuffer, pBeginInfo) returns VkResult VK_SUCCESS (0):
+    commandBuffer:                  VkCommandBuffer = 0x7c4b6af25780 [scene image readback]
+    pBeginInfo:                     const VkCommandBufferBeginInfo* = 0x7c4b6ec72e38:
+        sType:                          VkStructureType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO (42)
+        pNext:                          const void* = NULL
+        flags:                          VkCommandBufferUsageFlags = 1 (VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT)
+        pInheritanceInfo:               const VkCommandBufferInheritanceInfo* = UNUSED
+
+Thread 0, Frame 0:
+vkCmdCopyImageToBuffer(commandBuffer, srcImage, srcImageLayout, dstBuffer, regionCount, pRegions) returns void:
+    commandBuffer:                  VkCommandBuffer = 0x7c4b6af25780 [scene image readback]
+    srcImage:                       VkImage = 0x4f000000004f [scene image]
+    srcImageLayout:                 VkImageLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL (6)
+    dstBuffer:                      VkBuffer = 0x510000000051 [scene image readback]
+    regionCount:                    uint32_t = 1
+    pRegions:                       const VkBufferImageCopy* = 0x7c4b6ec71a08
+        pRegions[0]:                    const VkBufferImageCopy = 0x7c4b6ec71a08:
+            bufferOffset:                   VkDeviceSize = 0
+            bufferRowLength:                uint32_t = 1280
+            bufferImageHeight:              uint32_t = 720
+            imageSubresource:               VkImageSubresourceLayers = 0:
+                aspectMask:                     VkImageAspectFlags = 1 (VK_IMAGE_ASPECT_COLOR_BIT)
+                mipLevel:                       uint32_t = 0
+                baseArrayLayer:                 uint32_t = 0
+                layerCount:                     uint32_t = 1
+            imageOffset:                    VkOffset3D = 0:
+                x:                              int32_t = 0
+                y:                              int32_t = 0
+                z:                              int32_t = 0
+            imageExtent:                    VkExtent3D = 0:
+                width:                          uint32_t = 1280
+                height:                         uint32_t = 720
+                depth:                          uint32_t = 1
+
+Thread 0, Frame 0:
+vkCmdPipelineBarrier(commandBuffer, srcStageMask, dstStageMask, dependencyFlags, memoryBarrierCount, pMemoryBarriers, bufferMemoryBarrierCount, pBufferMemoryBarriers, imageMemoryBarrierCount, pImageMemoryBarriers) returns void:
+    commandBuffer:                  VkCommandBuffer = 0x7c4b6af25780 [scene image readback]
+    srcStageMask:                   VkPipelineStageFlags = 4097 (VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT)
+    dstStageMask:                   VkPipelineStageFlags = 12288 (VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT)
+    dependencyFlags:                VkDependencyFlags = 0
+    memoryBarrierCount:             uint32_t = 0
+    pMemoryBarriers:                const VkMemoryBarrier* = NULL
+    bufferMemoryBarrierCount:       uint32_t = 1
+    pBufferMemoryBarriers:          const VkBufferMemoryBarrier* = 0x7c4b6af57d50
+        pBufferMemoryBarriers[0]:       const VkBufferMemoryBarrier = 0x7c4b6af57d50:
+            sType:                          VkStructureType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER (44)
+            pNext:                          const void* = NULL
+            srcAccessMask:                  VkAccessFlags = 4096 (VK_ACCESS_TRANSFER_WRITE_BIT)
+            dstAccessMask:                  VkAccessFlags = 2048 (VK_ACCESS_TRANSFER_READ_BIT)
+            srcQueueFamilyIndex:            uint32_t = 0
+            dstQueueFamilyIndex:            uint32_t = 0
+            buffer:                         VkBuffer = 0x510000000051 [scene image readback]
+            offset:                         VkDeviceSize = 0
+            size:                           VkDeviceSize = 18446744073709551615
+    imageMemoryBarrierCount:        uint32_t = 0
+    pImageMemoryBarriers:           const VkImageMemoryBarrier* = NULL
+
+Thread 0, Frame 0:
+vkQueueSubmit(queue, submitCount, pSubmits, fence) returns VkResult VK_SUCCESS (0):
+    queue:                          VkQueue = 0x7c4b68956810
+    submitCount:                    uint32_t = 1
+    pSubmits:                       const VkSubmitInfo* = 0x7c4b6ec74630
+        pSubmits[0]:                    const VkSubmitInfo = 0x7c4b6ec74630:
+            sType:                          VkStructureType = VK_STRUCTURE_TYPE_SUBMIT_INFO (4)
+            pNext:                          const void* = VkTimelineSemaphoreSubmitInfo
+            waitSemaphoreCount:             uint32_t = 1
+            pWaitSemaphores:                const VkSemaphore* = 0x7c4b69092f50
+                pWaitSemaphores[0]:             const VkSemaphore = 0xb100000000b1 [RelaySemaphores: 2]
+            pWaitDstStageMask:              const VkPipelineStageFlags* = 0x7c4b69a24940
+                pWaitDstStageMask[0]:           const VkPipelineStageFlags = 1 (VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT)
+            commandBufferCount:             uint32_t = 2
+            pCommandBuffers:                const VkCommandBuffer* = 0x7c4b699fb650
+                pCommandBuffers[0]:             const VkCommandBuffer = 0x7c4b6af24030 [(wgpu internal) Transit]
+                pCommandBuffers[1]:             const VkCommandBuffer = 0x7c4b6af25780 [scene image readback]
+            signalSemaphoreCount:           uint32_t = 2
+            pSignalSemaphores:              const VkSemaphore* = 0x7c4b68df7cb0
+                pSignalSemaphores[0]:           const VkSemaphore = 0x30000000003 [RelaySemaphores: 1]
+                pSignalSemaphores[1]:           const VkSemaphore = 0x40000000004 [wgpu-hal device fence]
+        pNext:                          VkTimelineSemaphoreSubmitInfo = 0x7c4b6ec74548:
+            sType:                          VkStructureType = VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO (1000207003)
+            pNext:                          const void* = NULL
+            waitSemaphoreValueCount:        uint32_t = 1
+            pWaitSemaphoreValues:           const uint64_t* = 0x7c4b692ed730
+                pWaitSemaphoreValues[0]:        const uint64_t = 18446744073709551615
+            signalSemaphoreValueCount:      uint32_t = 2
+            pSignalSemaphoreValues:         const uint64_t* = 0x7c4b69092f80
+                pSignalSemaphoreValues[0]:      const uint64_t = 18446744073709551615
+                pSignalSemaphoreValues[1]:      const uint64_t = 3
+    fence:                          VkFence = 0
+
+Thread 0, Frame 0:
+vkWaitSemaphores(device, pWaitInfo, timeout) returns VkResult VK_SUCCESS (0):
+    device:                         VkDevice = 0x7c4b68955500
+    pWaitInfo:                      const VkSemaphoreWaitInfo* = 0x7c4b6ec77860:
+        sType:                          VkStructureType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO (1000207004)
+        pNext:                          const void* = NULL
+        flags:                          VkSemaphoreWaitFlags = 0
+        semaphoreCount:                 uint32_t = 1
+        pSemaphores:                    const VkSemaphore* = 0x7c4b6ec77850
+            pSemaphores[0]:                 const VkSemaphore = 0x40000000004 [wgpu-hal device fence]
+        pValues:                        const uint64_t* = 0x7c4b6ec77858
+            pValues[0]:                     const uint64_t = 3
+    timeout:                        uint64_t = 60000000000
+

@@ -1098,6 +1098,7 @@ step "ci.yml / gpu-oracle: GPU tests (--include-ignored)"
   set -o pipefail
   python3 scripts/test_min_passed.py
   python3 scripts/test_gated_tests.py
+  python3 scripts/test_host_read_dump_check.py
   python3 scripts/gated_tests.py
   cargo test --features gpu --lib hd2d_postfx -- --include-ignored 2>&1 | python3 scripts/min_passed.py --no-ignored lib=15
   cargo test --features gpu --lib scene_image -- --include-ignored 2>&1 | python3 scripts/min_passed.py --no-ignored lib=7
