@@ -7,6 +7,14 @@
 //! the glyph by testing the byte against the contour value, softened over about one pixel.
 //! [`GlyphAtlas::layout`] places the cells of a line of text from each glyph's advance and box.
 //!
+//! Where the samples are: `glyph_dispatcher::generate` (the only source this atlas takes) puts
+//! sample `k` of a row at `bbox_min + k / (CELL - 1) * width`, so samples 0 and `CELL - 1` lie on
+//! the box's edges (corners, not texel centres). A quad's uv is therefore inset by half a texel
+//! (`cell + 0.5` to `cell + CELL - 0.5`): a renderer that samples texel `k` at its centre then puts
+//! it where ALICE-Font measured it, and never reads the neighbouring cell. ALICE-Font's outline
+//! rasteriser samples at texel centres under the same field contract; when ALICE-Font settles one
+//! stated rule for both, this inset changes with it in the same change.
+//!
 //! A character ALICE-Font has no glyph for is an error; nothing is drawn in its place.
 //!
 //! ```rust
@@ -64,7 +72,8 @@ pub struct Placed {
 }
 
 /// One drawn glyph of a layout: a rectangle in pixels (x right, y down, the baseline at y = 0,
-/// the line starting at x = 0) and the matching rectangle of the atlas (0..1).
+/// the line starting at x = 0) and the matching rectangle of the atlas (0..1), whose edges are
+/// the centres of the cell's outer texels (see the module doc).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GlyphQuad {
     pub ch: char,
@@ -215,10 +224,11 @@ impl GlyphAtlas {
                     x1: p.bbox_max[0].mul_add(size, pen),
                     y0: -p.bbox_max[1] * size,
                     y1: -p.bbox_min[1] * size,
-                    u0: p.cell.0 as f32 / w,
-                    v0: p.cell.1 as f32 / h,
-                    u1: (p.cell.0 + CELL) as f32 / w,
-                    v1: (p.cell.1 + CELL) as f32 / h,
+                    // half a texel in: generate()'s samples sit on the box's edges (module doc)
+                    u0: (p.cell.0 as f32 + 0.5) / w,
+                    v0: (p.cell.1 as f32 + 0.5) / h,
+                    u1: ((p.cell.0 + CELL) as f32 - 0.5) / w,
+                    v1: ((p.cell.1 + CELL) as f32 - 0.5) / h,
                 });
             }
             pen = p.advance.mul_add(size, pen);

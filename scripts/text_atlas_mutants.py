@@ -4,7 +4,7 @@ doc example) red. The mutants are made in a separate checkout of HEAD, never in 
 run from, and that checkout is removed at the end. Run from the repository root with the two
 files committed:
     python3 scripts/text_atlas_mutants.py
-The base run must pass 7 tests (6 in tests/text_atlas.rs, 1 doc example); every mutant must make
+The base run must pass 8 tests (7 in tests/text_atlas.rs, 1 doc example); every mutant must make
 one of them fail. Dropping the clamp in byte_of is left out: `as u8` saturates, so it changes
 nothing."""
 import hashlib, os, pathlib, re, shutil, subprocess, sys, tempfile
@@ -28,10 +28,14 @@ M = [
     ("advance ignored", "pen = p.advance.mul_add(size, pen);", "pen += size;"),
     ("y not flipped", "y0: -p.bbox_max[1] * size,", "y0: p.bbox_min[1] * size,"),
     ("x from the box max", "x0: p.bbox_min[0].mul_add(size, pen),", "x0: p.bbox_max[0].mul_add(size, pen),"),
-    ("v from the cell bottom", "v0: p.cell.1 as f32 / h,", "v0: (p.cell.1 + CELL) as f32 / h,"),
-    ("u from the next cell", "u1: (p.cell.0 + CELL) as f32 / w,", "u1: p.cell.0 as f32 / w,"),
+    ("uv over the whole cell (no half-texel inset)",
+     "u0: (p.cell.0 as f32 + 0.5) / w,\n                    v0: (p.cell.1 as f32 + 0.5) / h,\n                    u1: ((p.cell.0 + CELL) as f32 - 0.5) / w,\n                    v1: ((p.cell.1 + CELL) as f32 - 0.5) / h,",
+     "u0: p.cell.0 as f32 / w,\n                    v0: p.cell.1 as f32 / h,\n                    u1: (p.cell.0 + CELL) as f32 / w,\n                    v1: (p.cell.1 + CELL) as f32 / h,"),
+    ("v from the cell bottom", "v0: (p.cell.1 as f32 + 0.5) / h,", "v0: ((p.cell.1 + CELL) as f32 - 0.5) / h,"),
+    ("u from the next cell", "u1: ((p.cell.0 + CELL) as f32 - 0.5) / w,", "u1: (p.cell.0 as f32 + 0.5) / w,"),
+    ("inset only on u", "v0: (p.cell.1 as f32 + 0.5) / h,", "v0: p.cell.1 as f32 / h,"),
 ]
-BASE = 7
+BASE = 8
 
 
 def run(tree, env):

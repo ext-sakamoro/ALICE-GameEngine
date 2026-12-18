@@ -165,13 +165,61 @@ fn layout_follows_the_fields_advance_and_box() {
             // y grows downward from the baseline
             assert!(close(q.y0, -f.bbox_max.y * size), "{ch} y0");
             assert!(close(q.y1, -f.bbox_min.y * size), "{ch} y1");
-            let cell = atlas.glyph(ch).expect("placed").cell;
-            let (w, h) = (atlas.width() as f32, atlas.height() as f32);
-            assert!(close(q.u0, cell.0 as f32 / w) && close(q.u1, (cell.0 + CELL) as f32 / w));
-            assert!(close(q.v0, cell.1 as f32 / h) && close(q.v1, (cell.1 + CELL) as f32 / h));
         }
         pen += f.advance * size;
     }
     assert_eq!(i, quads.len());
     assert!(quads.windows(2).all(|p| p[0].x0 < p[1].x0));
+}
+
+/// Each texel, sampled at its centre through a quad's uv, lands where ALICE-Font measured it.
+///
+/// Expected positions come from ALICE-Font `generate`'s sample rule (glyph/mod.rs, the rasteriser
+/// of `generate_from_skeleton`): column `k` of the field is at `bbox_min.x + k / (N - 1) * width`,
+/// row `r` (0 = bottom) at `bbox_min.y + r / (N - 1) * height`, corners not centres. The atlas's
+/// half-texel inset is tied to that rule and must change with it when ALICE-Font settles one
+/// stated rule for its generators (its outline rasteriser samples texel centres).
+#[test]
+fn texel_centres_land_on_alice_fonts_sample_positions() {
+    let text = "かいふく";
+    let size = 48.0;
+    let atlas = GlyphAtlas::build(text.chars()).expect("builds");
+    let quads = atlas.layout(text, size).expect("lays out");
+    let (aw, ah) = (atlas.width() as f32, atlas.height() as f32);
+    let last = (GLYPH_SDF_SIZE - 1) as f32;
+    let mut pen = 0.0f32;
+    let mut compared = 0;
+    for (q, ch) in quads.iter().zip(text.chars()) {
+        let f = field(ch);
+        let cell = atlas.glyph(ch).expect("placed").cell;
+        let (bw, bh) = (f.bbox_max.x - f.bbox_min.x, f.bbox_max.y - f.bbox_min.y);
+        for k in [0usize, 1, 17, 32, 62, 63] {
+            // the centre of texel k of the cell, in atlas uv
+            let u = (cell.0 as f32 + k as f32 + 0.5) / aw;
+            // the quad maps u0..u1 linearly onto x0..x1
+            let x = q.x0 + (u - q.u0) / (q.u1 - q.u0) * (q.x1 - q.x0);
+            let want_x = pen + (f.bbox_min.x + k as f32 / last * bw) * size;
+            assert!(
+                (x - want_x).abs() <= 1e-4 * size,
+                "{ch} column {k}: {x} vs {want_x}"
+            );
+            // texel row k from the top is the field's row N - 1 - k
+            let v = (cell.1 as f32 + k as f32 + 0.5) / ah;
+            let y = q.y0 + (v - q.v0) / (q.v1 - q.v0) * (q.y1 - q.y0);
+            let field_row = GLYPH_SDF_SIZE - 1 - k;
+            let want_y = -(f.bbox_min.y + field_row as f32 / last * bh) * size;
+            assert!(
+                (y - want_y).abs() <= 1e-4 * size,
+                "{ch} row {k}: {y} vs {want_y}"
+            );
+            compared += 2;
+        }
+        // the quad's uv stays inside the cell (no bilinear read of the neighbour)
+        assert!(q.u0 * aw >= cell.0 as f32 + 0.5 - 1e-3);
+        assert!(q.u1 * aw <= (cell.0 + CELL) as f32 - 0.5 + 1e-3);
+        assert!(q.v0 * ah >= cell.1 as f32 + 0.5 - 1e-3);
+        assert!(q.v1 * ah <= (cell.1 + CELL) as f32 - 0.5 + 1e-3);
+        pen += f.advance * size;
+    }
+    assert_eq!(compared, 4 * 6 * 2);
 }

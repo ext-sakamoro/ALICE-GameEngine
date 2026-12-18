@@ -1058,8 +1058,8 @@ step "ci.yml / test: Test (font feature)"
   gh_step ci.yml.test
 (
   export CARGO_TERM_COLOR="always"
-  cargo test --features font --test text_atlas 2>&1 | python3 scripts/min_passed.py text_atlas=6
-  # the doc example's count is held by the mutants step below (its base run must pass 7)
+  cargo test --features font --test text_atlas 2>&1 | python3 scripts/min_passed.py text_atlas=7
+  # the doc example's count is held by the mutants step below (its base run must pass 8)
   cargo test --features font --doc text_atlas
 )
 )
