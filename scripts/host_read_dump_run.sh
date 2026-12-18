@@ -10,9 +10,15 @@
 #   run <dir>             (on a Linux machine with Vulkan ICDs) runs every variant on lavapipe
 #                         and on the NVIDIA ICD; <dir> holds the three tarballs and the checker
 #
-# The LunarG SDK is downloaded into a temporary directory and removed at the end, with the
-# build trees. The dumps (gzip) and test logs are kept in <dir>.
+# The LunarG SDK (pinned below, sha256 checked; the LAYER line records the layer's own version)
+# is downloaded into a temporary directory that is removed on exit, with the build trees.
+# cargo must already be on PATH; the script does not install a toolchain.
+# The dumps (gzip) and test logs are kept in <dir>.
 set -u
+# the SDK this check was written against, and its sha256 as LunarG publishes it
+# (https://sdk.lunarg.com/sdk/sha/<version>/linux/vulkansdk-linux-x86_64-<version>.tar.xz.txt)
+SDK_VERSION=1.4.370.0
+SDK_SHA256=bb620dd5874ca198e07aebaff9a5824af6dc15074927dc93c43dc525bf42fdc4
 mode=${1:-}
 case "$mode" in
 pack)
@@ -42,18 +48,21 @@ EOF
   rm -rf "$tmp"; ls -l "$out"
   ;;
 run)
-  B=$(cd "$2" && pwd); T=$(mktemp -d); S=$T/sdk; W=$T/work
+  B=$(cd "$2" && pwd) || exit 1; T=$(mktemp -d) || exit 1; S=$T/sdk; W=$T/work
+  trap 'rm -rf "$T"' EXIT
   export CARGO_TERM_COLOR=never
-  command -v cargo >/dev/null || { export CARGO_HOME=$T/cargo RUSTUP_HOME=$T/rustup
-    curl -sSf https://sh.rustup.rs | sh -s -- -y --no-modify-path --profile minimal > "$B/rustup.log" 2>&1
-    export PATH=$CARGO_HOME/bin:$PATH; }
+  command -v cargo >/dev/null || { echo "NOCARGO|cargo is not on PATH|" >&2; exit 1; }
   printf 'START|%s|%s|%s|\n' "$(date +%H:%M)" "$(cargo --version 2>&1)" \
     "$(nvidia-smi --query-gpu=name --format=csv,noheader 2>&1 | head -1)"
-  mkdir -p "$S" && curl -sSL -o "$S/sdk.tar.xz" https://sdk.lunarg.com/sdk/download/latest/linux/vulkan-sdk.tar.xz
-  printf 'SDK|rc=%s|size=%s|\n' $? "$(stat -c%s "$S/sdk.tar.xz")"
-  tar -xJf "$S/sdk.tar.xz" -C "$S" && rm -f "$S/sdk.tar.xz"
+  mkdir -p "$S" || exit 1
+  curl -sSfL -o "$S/sdk.tar.xz" "https://sdk.lunarg.com/sdk/download/$SDK_VERSION/linux/vulkansdk-linux-x86_64-$SDK_VERSION.tar.xz"
+  printf 'SDK|%s|rc=%s|size=%s|\n' "$SDK_VERSION" $? "$(stat -c%s "$S/sdk.tar.xz" 2>/dev/null)"
+  echo "$SDK_SHA256  $S/sdk.tar.xz" | sha256sum -c --status || { echo "SDK|sha256 mismatch|" >&2; exit 1; }
+  printf 'SDK|sha256 ok|%s|\n' "$SDK_SHA256"
+  tar -xJf "$S/sdk.tar.xz" -C "$S" && rm -f "$S/sdk.tar.xz" || exit 1
   LAYJ=$(find "$S" -name VkLayer_api_dump.json | grep x86_64 | head -1); LAYDIR=$(dirname "$LAYJ")
   LIBDIR=$(dirname "$(find "$S" -name libVkLayer_api_dump.so | head -1)")
+  [ -n "$LAYJ" ] || { echo "LAYER|api_dump layer not found in the SDK|" >&2; exit 1; }
   printf 'LAYER|%s|%s|\n' "${LAYJ#$S/}" \
     "$(grep -oE '"(api_version|implementation_version)": *"[^"]*"' "$LAYJ" | tr '\n' ' ')"
   LVP=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json 2>/dev/null | head -1)
