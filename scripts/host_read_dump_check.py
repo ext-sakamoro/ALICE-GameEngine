@@ -15,7 +15,12 @@ import re
 import sys
 
 HEAD = re.compile(r"^(vk\w+)\(.*\) returns ")
-FIELD = re.compile(r"^(\s*)([A-Za-z_][\w]*(?:\[\d+\])?):\s+(.*?)\s*=\s*(\S+)(?:\s+\((.*)\))?:?\s*$")
+# `name: type = value`, where the value may be followed by a debug label in brackets
+# (`0x51 [scene image readback]`) and/or flag names in parentheses (`8192 (VK_ACCESS_HOST_READ_BIT)`),
+# and a struct header ends with `:`.
+FIELD = re.compile(
+    r"^(\s*)([A-Za-z_][\w]*(?:\[\d+\])?):\s+(.*?)\s*=\s*(\S+?):?(?:\s+\[[^\]]*\])?(?:\s+\((.*)\))?:?\s*$"
+)
 
 
 def calls(path):
