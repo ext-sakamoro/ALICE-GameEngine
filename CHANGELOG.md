@@ -3,7 +3,7 @@
 ## [Unreleased]
 
 ### Added
-- `input_script`: frame ごとの入力の出来事 (key・mouse の button・pointer の位置・scroll) を 1 行 1 件のテキストに書き、`Replayer` が frame ごとに `InputState` へ流す `Recorder` は実際の入力から同じ形式を書く 数の書き方は 1 通りで、読んで書き直すと同じ bytes になる 読めない行は行番号つきの `ScriptError::Line`、frame が戻ると `FrameBack`、出来事が無いと `Empty` 試験 `tests/input_script.rs` (記録した入力を再生して frame ごとの状態が一致、全 64 key と 3 button の名前)、変異 `scripts/input_script_mutants.py` (HEAD の別の checkout で変異させ、手元の tree は変えない)
+- `input_script`: frame ごとの入力の出来事 (key・mouse の button・pointer の位置・scroll) を 1 行 1 件のテキストに書き、`Replayer` が frame ごとに `InputState` へ流す `Recorder` は実際の入力から同じ形式を書く 数の書き方は 1 通りで、読んで書き直すと同じ bytes になる 読めない行は行番号つきの `ScriptError::Line`、frame が戻ると `FrameBack`、出来事が無いと `Empty`、最初の `begin` の前の `record` は `NotBegun` (既定の frame に入れない) 試験 `tests/input_script.rs` (記録した入力を再生して frame ごとの状態が一致、全 64 key と 3 button の名前)、変異 `scripts/input_script_mutants.py` (HEAD の別の checkout で変異させ、手元の tree は変えない)
 
 ### Changed
 - **破壊的変更 (0.9.0)**: `physics3d::PhysicsWorld::step_fixed` は `Result<(), GameEngineError>`、`update` は `Result<u32, GameEngineError>` を返す ALICE-Physics が拒否・中断した step は `GameEngineError::PhysicsStep` (`StepError` を持つ)、ALICE-Physics が overflow の印を立てた step (積分で速度と step 幅の積が `Fix128` の範囲を出た場合) は `GameEngineError::PhysicsOverflow` で呼び手に届く 位置の和が範囲を出る場合は ALICE-Physics がまだ印を立てず (速度が 0 になり位置が止まる)、この crate も検出しない 範囲外は ALICE-Physics の step が `Ok` を返したまま world の overflow の印だけが立つので、この crate が印を読んで error にする その step の結果は world に残り、以後の step は走らずに同じ error を返す (力は消費しない) `update` は最初の error で止まり、残りの時間を捨てる 移行は呼び出しに `?` (または `expect`) を足すだけ

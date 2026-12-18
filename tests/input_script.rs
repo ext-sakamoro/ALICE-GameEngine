@@ -185,7 +185,7 @@ fn a_recorded_session_replays_to_the_same_state_every_frame() {
     for frame in session() {
         rec.begin(&mut live);
         for e in frame {
-            rec.record(&mut live, e);
+            rec.record(&mut live, e).expect("a frame has begun");
         }
         shown.push(seen(&live));
     }
@@ -231,4 +231,27 @@ fn replay_sets_what_the_script_says() {
     // past the end: only the frame's own clearing happens
     assert_eq!(p.step(&mut i), 4);
     assert!(i.is_key_down(Key::Num7) && !i.is_key_just_pressed(Key::Num7));
+}
+
+#[test]
+fn recording_before_the_first_frame_is_refused() {
+    let mut live = InputState::new();
+    let mut rec = Recorder::new();
+    assert_eq!(
+        rec.record(&mut live, InputEvent::KeyDown(Key::A)),
+        Err(ScriptError::NotBegun)
+    );
+    // the refused event changed nothing
+    assert!(!live.is_key_down(Key::A));
+    assert_eq!(rec.clone().finish(), Err(ScriptError::Empty));
+    // after begin, the same event is kept in frame 0 and replays the same
+    rec.begin(&mut live);
+    rec.record(&mut live, InputEvent::KeyDown(Key::A))
+        .expect("frame 0 has begun");
+    let script = rec.finish().expect("one event");
+    assert_eq!(script.write(), "0 key-down A\n");
+    let mut again = InputState::new();
+    Replayer::new(script).step(&mut again);
+    assert_eq!(seen(&again), seen(&live));
+    assert!(again.is_key_just_pressed(Key::A));
 }

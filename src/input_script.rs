@@ -109,6 +109,8 @@ pub enum ScriptError {
     },
     /// No events.
     Empty,
+    /// [`Recorder::record`] before the first [`Recorder::begin`]: the event has no frame.
+    NotBegun,
 }
 
 impl fmt::Display for ScriptError {
@@ -124,6 +126,7 @@ impl fmt::Display for ScriptError {
                 "line {line}: frame {frame} comes before the previous line's frame {previous}"
             ),
             Self::Empty => write!(f, "the script has no events"),
+            Self::NotBegun => write!(f, "an event was recorded before the first frame began"),
         }
     }
 }
@@ -333,13 +336,17 @@ impl Recorder {
         self.frame = Some(self.frame.map_or(0, |f| f + 1));
     }
 
-    /// Applies `event` to `input` and keeps it for the frame begun last (frame 0 if none).
-    pub fn record(&mut self, input: &mut InputState, event: InputEvent) {
+    /// Applies `event` to `input` and keeps it for the frame begun last.
+    ///
+    /// # Errors
+    /// [`ScriptError::NotBegun`] before the first [`Recorder::begin`]; neither `input` nor the
+    /// recording changes. (A replay starts every frame, frame 0 included, by clearing what lasts
+    /// one frame, so an event kept from before that would replay to a different state.)
+    pub fn record(&mut self, input: &mut InputState, event: InputEvent) -> Result<(), ScriptError> {
+        let frame = self.frame.ok_or(ScriptError::NotBegun)?;
         event.apply(input);
-        self.events.push(ScriptEvent {
-            frame: self.frame.unwrap_or(0),
-            event,
-        });
+        self.events.push(ScriptEvent { frame, event });
+        Ok(())
     }
 
     /// The recorded script.

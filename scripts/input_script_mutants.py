@@ -4,7 +4,7 @@ module's own unit test) red. The mutants are made in a separate checkout of HEAD
 tree this is run from, and that checkout is removed at the end. Run from the repository root
 with the two files committed:
     python3 scripts/input_script_mutants.py
-The base run must pass 9 tests (8 in tests/input_script.rs, 1 in the module); every mutant must
+The base run must pass 10 tests (9 in tests/input_script.rs, 1 in the module); every mutant must
 make one of them fail."""
 import hashlib, os, pathlib, re, shutil, subprocess, sys, tempfile
 
@@ -32,12 +32,14 @@ M = [
      "    pub fn begin(&mut self, input: &mut InputState) {"),
     ("the recorder keeps every event in frame 0", "self.frame = Some(self.frame.map_or(0, |f| f + 1));",
      "self.frame = Some(0);"),
+    ("a record before the first frame is kept in frame 0", "let frame = self.frame.ok_or(ScriptError::NotBegun)?;",
+     "let frame = self.frame.unwrap_or(0);"),
     ("key-up read as key-down", '"key-up" => Ok(InputEvent::KeyUp(', '"key-up" => Ok(InputEvent::KeyDown('),
     ("button-up applied as a press", "Self::ButtonUp(b) => input.mouse_button_release(b),",
      "Self::ButtonUp(b) => input.mouse_button_press(b),"),
     ("too many words read as one", '        _ => Err("too many words"),\n    }\n}', '        [x, ..] => Ok(x),\n    }\n}'),
 ]
-BASE = 9
+BASE = 10
 
 
 def run(tree, env):
