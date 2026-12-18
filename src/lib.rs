@@ -97,6 +97,7 @@ pub mod image_decode;
 pub mod imgui;
 pub mod import;
 pub mod input;
+pub mod input_script;
 pub mod inspector;
 pub mod jobs;
 #[cfg(feature = "physics")]
