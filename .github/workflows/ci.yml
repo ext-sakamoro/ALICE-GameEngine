@@ -63,7 +63,8 @@ jobs:
       - name: Test (font feature)
         run: |
           cargo test --features font --test text_atlas 2>&1 | python3 scripts/min_passed.py text_atlas=7
-          # the doc example's count is held by the mutants step below (its base run must pass 8)
+          cargo test --features font --test text_line_image 2>&1 | python3 scripts/min_passed.py text_line_image=3
+          # the doc example's count is held by the mutants step below (its base run must pass 11)
           cargo test --features font --doc text_atlas
       - name: Clippy (font feature)
         run: cargo clippy --features font --all-targets -- -W clippy::all

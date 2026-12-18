@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
-"""Mutants of src/text_atlas.rs; each must turn a test of tests/text_atlas.rs (or the module's
-doc example) red. The mutants are made in a separate checkout of HEAD, never in the tree this is
+"""Mutants of src/text_atlas.rs; each must turn a test of tests/text_atlas.rs, tests/text_line_image.rs
+(or the module's doc example) red. The mutants are made in a separate checkout of HEAD, never in the tree this is
 run from, and that checkout is removed at the end. Run from the repository root with the two
 files committed:
     python3 scripts/text_atlas_mutants.py
-The base run must pass 8 tests (7 in tests/text_atlas.rs, 1 doc example); every mutant must make
+The base run must pass 11 tests (7 in tests/text_atlas.rs, 3 in tests/text_line_image.rs,
+1 doc example); every mutant must make
 one of them fail. Dropping the clamp in byte_of is left out: `as u8` saturates, so it changes
 nothing."""
 import hashlib, os, pathlib, re, shutil, subprocess, sys, tempfile
 
 SRC = "src/text_atlas.rs"
-FILES = [SRC, "tests/text_atlas.rs"]
+FILES = [SRC, "tests/text_atlas.rs", "tests/text_line_image.rs"]
 M = [
     ("rows bottom first", "let row = n - 1 - top_row;", "let row = top_row;"),
     ("the distance sign turned", "coverage_edge_value(distance)", "coverage_edge_value(-distance)"),
@@ -34,13 +35,23 @@ M = [
     ("v from the cell bottom", "v0: (p.cell.1 as f32 + 0.5) / h,", "v0: ((p.cell.1 + CELL) as f32 - 0.5) / h,"),
     ("u from the next cell", "u1: ((p.cell.0 + CELL) as f32 - 0.5) / w,", "u1: (p.cell.0 as f32 + 0.5) / w,"),
     ("inset only on u", "v0: (p.cell.1 as f32 + 0.5) / h,", "v0: p.cell.1 as f32 / h,"),
+    ("line: rows from the bottom", "let t = ((y - q.y0) / h * last).round() as usize;",
+     "let t = ((q.y1 - y) / h * last).round() as usize;"),
+    ("line: columns mirrored", "let k = ((x - q.x0) / w * last).round() as usize;",
+     "let k = ((q.x1 - x) / w * last).round() as usize;"),
+    ("line: inked below the contour", "if tile[t * CELL as usize + k] >= 128 {",
+     "if tile[t * CELL as usize + k] >= 64 {"),
+    ("line: origin dropped", "origin: (-left as i32, -top as i32),", "origin: (0, 0),"),
+    ("line: a size of 0 or less taken", "if !size.is_finite() || size <= 0.0 {", "if !size.is_finite() {"),
+    ("line: pixel corners, not centres", "let x = left + col as f32 + 0.5;", "let x = left + col as f32;"),
+    ("line: a blank line drawn", "quads.first().ok_or(AtlasError::Empty)?;", ""),
 ]
-BASE = 8
+BASE = 11
 
 
 def run(tree, env):
     total, failed, cerr = 0, set(), False
-    for args in (["--test", "text_atlas"], ["--doc", "text_atlas"]):
+    for args in (["--test", "text_atlas"], ["--test", "text_line_image"], ["--doc", "text_atlas"]):
         r = subprocess.run(["cargo", "test", "--features", "font", *args], cwd=tree, env=env,
                            capture_output=True, text=True, encoding="utf-8", errors="replace")
         out = r.stdout + r.stderr

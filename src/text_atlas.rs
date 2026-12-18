@@ -42,8 +42,10 @@ pub const CELL: u32 = GLYPH_SDF_SIZE as u32;
 pub enum AtlasError {
     /// ALICE-Font has no glyph for the character (or, in a layout, the atlas lacks it).
     GlyphMissing(char),
-    /// No characters to build from.
+    /// No characters to build from, or (in a line image) nothing drawn.
     Empty,
+    /// A size that is not a finite number above zero.
+    BadSize,
 }
 
 impl fmt::Display for AtlasError {
@@ -51,6 +53,7 @@ impl fmt::Display for AtlasError {
         match self {
             Self::GlyphMissing(c) => write!(f, "no glyph for {c:?} (U+{:04X})", *c as u32),
             Self::Empty => write!(f, "no characters to build the atlas from"),
+            Self::BadSize => write!(f, "the size must be a finite number above zero"),
         }
     }
 }
@@ -85,6 +88,17 @@ pub struct GlyphQuad {
     pub v0: f32,
     pub u1: f32,
     pub v1: f32,
+}
+
+/// One line of text drawn into an RGBA8 image (rows top first): the ink colour where a glyph is,
+/// transparent (all 0) elsewhere. The image is the bounding box of the line's quads, whole pixels.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LineImage {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+    /// The pixel of the image where the line starts on the baseline (the layout's origin).
+    pub origin: (i32, i32),
 }
 
 /// The cells of a set of characters in one 8-bit image.
@@ -204,6 +218,85 @@ impl GlyphAtlas {
             out.extend_from_slice(&self.pixels[start..start + CELL as usize]);
         }
         Some(out)
+    }
+
+    /// `text` in one line at `size` pixels per em, as [`GlyphAtlas::layout`] places it, drawn in
+    /// `ink` (its alpha is the alpha of every inked pixel).
+    ///
+    /// A pixel is inked when its centre lies in a quad and the tile's sample nearest to it is at
+    /// or above the contour value (128): the samples sit on the quad's edges as the module doc
+    /// says, so sample `k` of `CELL` is at `x0 + k / (CELL - 1) * (x1 - x0)`. No softening and no
+    /// filtering: at sizes far above [`CELL`] pixels per box the steps of the samples show.
+    ///
+    /// # Errors
+    /// [`AtlasError::BadSize`] for a size that is not finite or not above zero,
+    /// [`AtlasError::GlyphMissing`] as [`GlyphAtlas::layout`], [`AtlasError::Empty`] for a line
+    /// with no drawn glyph.
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        clippy::cast_precision_loss,
+        clippy::cast_possible_wrap
+    )]
+    pub fn line_image(&self, text: &str, size: f32, ink: [u8; 4]) -> Result<LineImage, AtlasError> {
+        if !size.is_finite() || size <= 0.0 {
+            return Err(AtlasError::BadSize);
+        }
+        let quads = self.layout(text, size)?;
+        quads.first().ok_or(AtlasError::Empty)?;
+        let left = quads
+            .iter()
+            .map(|q| q.x0)
+            .fold(f32::INFINITY, f32::min)
+            .floor();
+        let top = quads
+            .iter()
+            .map(|q| q.y0)
+            .fold(f32::INFINITY, f32::min)
+            .floor();
+        let right = quads
+            .iter()
+            .map(|q| q.x1)
+            .fold(f32::NEG_INFINITY, f32::max)
+            .ceil();
+        let bottom = quads
+            .iter()
+            .map(|q| q.y1)
+            .fold(f32::NEG_INFINITY, f32::max)
+            .ceil();
+        let (width, height) = ((right - left) as u32, (bottom - top) as u32);
+        let mut rgba = vec![0u8; (width as usize) * (height as usize) * 4];
+        let last = (CELL - 1) as f32;
+        for q in &quads {
+            let tile = self.tile(q.ch).ok_or(AtlasError::GlyphMissing(q.ch))?;
+            let (w, h) = (q.x1 - q.x0, q.y1 - q.y0);
+            if w <= 0.0 || h <= 0.0 {
+                continue;
+            }
+            // the pixels whose centres lie in the quad
+            let cols = ((q.x0 - left - 0.5).ceil().max(0.0) as i64)
+                ..=((q.x1 - left - 0.5).floor().min(width as f32 - 1.0) as i64);
+            let rows = ((q.y0 - top - 0.5).ceil().max(0.0) as i64)
+                ..=((q.y1 - top - 0.5).floor().min(height as f32 - 1.0) as i64);
+            for row in rows {
+                let y = top + row as f32 + 0.5;
+                let t = ((y - q.y0) / h * last).round() as usize;
+                for col in cols.clone() {
+                    let x = left + col as f32 + 0.5;
+                    let k = ((x - q.x0) / w * last).round() as usize;
+                    if tile[t * CELL as usize + k] >= 128 {
+                        let at = (row as usize * width as usize + col as usize) * 4;
+                        rgba[at..at + 4].copy_from_slice(&ink);
+                    }
+                }
+            }
+        }
+        Ok(LineImage {
+            width,
+            height,
+            rgba,
+            origin: (-left as i32, -top as i32),
+        })
     }
 
     /// The quads of `text` in one line at `size` pixels per em.
