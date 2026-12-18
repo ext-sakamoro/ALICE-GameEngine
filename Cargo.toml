@@ -39,6 +39,8 @@ physics = ["dep:alice-physics"]
 wasm = ["dep:wasm-bindgen", "dep:web-sys", "dep:js-sys"]
 # Test data for other crates: the tiny VRM file written by scripts/vrm_fixture.py
 fixtures = []
+# Text drawn from ALICE-Font's glyph laws: text_atlas (no font file, no glyph images)
+font = ["dep:alice-font"]
 
 [dependencies]
 glam = { version = "0.29", features = ["serde"] }
@@ -48,6 +50,8 @@ serde = { version = "1.0", features = ["derive"] }
 # Physics law source (optional, see the `physics` feature). Pinned by rev until a
 # release that contains the APIs used here is published.
 alice-physics = { git = "https://github.com/ext-sakamoro/ALICE-Physics", branch = "main", version = ">=4, <7", default-features = false, features = ["std"], optional = true }
+# Glyph law source (optional, see the `font` feature)
+alice-font = { git = "https://github.com/ext-sakamoro/ALICE-Font", branch = "main", version = "0.12", default-features = false, features = ["std"], optional = true }
 serde_json = "1.0"
 log = "0.4"
 rayon = "1.10"

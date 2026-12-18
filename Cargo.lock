@@ -26,9 +26,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "alice-font"
+version = "0.12.0"
+source = "git+https://github.com/ext-sakamoro/ALICE-Font?branch=main#d867b81c4b075f1518519d0f3ba818a8e719cb09"
+dependencies = [
+ "alice-det-math",
+ "alice-zip",
+]
+
+[[package]]
 name = "alice-game-engine"
 version = "0.8.0"
 dependencies = [
+ "alice-font",
  "alice-physics",
  "alice-sdf",
  "approx",

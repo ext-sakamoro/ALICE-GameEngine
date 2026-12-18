@@ -60,6 +60,15 @@ jobs:
         run: cargo test --features fixtures --test vrm_fixture_const 2>&1 | python3 scripts/min_passed.py vrm_fixture_const=2
       - name: Clippy (fixtures feature)
         run: cargo clippy --features fixtures --all-targets -- -W clippy::all
+      - name: Test (font feature)
+        run: |
+          cargo test --features font --test text_atlas 2>&1 | python3 scripts/min_passed.py text_atlas=6
+          # the doc example's count is held by the mutants step below (its base run must pass 7)
+          cargo test --features font --doc text_atlas
+      - name: Clippy (font feature)
+        run: cargo clippy --features font --all-targets -- -W clippy::all
+      - name: Text-atlas mutants
+        run: python3 scripts/text_atlas_mutants.py
       - name: Doc check (RUSTDOCFLAGS=-Dwarnings)
         run: cargo doc --no-deps --features full
         env:
