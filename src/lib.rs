@@ -134,6 +134,8 @@ pub mod sprite_anim;
 pub mod sprite_render;
 pub mod tactics_grid;
 pub mod text;
+#[cfg(feature = "font")]
+pub mod text_atlas;
 pub mod texture;
 pub mod theme;
 pub mod ui_animation;
