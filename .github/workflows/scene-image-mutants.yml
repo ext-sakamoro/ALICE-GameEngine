@@ -1,6 +1,6 @@
 name: scene image mutants
 
-# 14 rebuilds of the crate, so only when a file the drawing goes through changes
+# a rebuild of the crate per mutant, so only when a file the drawing goes through changes
 on:
   push:
     branches: ["ci/**"]
@@ -10,6 +10,7 @@ on:
       - src/vrm_render.rs
       - tests/scene_image.rs
       - scripts/scene_image_mutants.py
+      - scripts/test_scene_image_mutants.py
       - .github/workflows/scene-image-mutants.yml
   workflow_dispatch:
 
@@ -30,5 +31,8 @@ jobs:
         run: |
           set -o pipefail
           cargo test --features gpu --test scene_image -- --include-ignored --nocapture 2>&1 | python3 scripts/min_passed.py --no-ignored scene_image=7
+      # the base run's count comes from the test files' #[test] lines; a test added and not run is refused
+      - name: The base-run check
+        run: python3 scripts/test_scene_image_mutants.py
       - name: Mutants
         run: python3 scripts/scene_image_mutants.py

@@ -1008,7 +1008,17 @@ step "public-text.yml / public-text: Tests of scripts/public_text.sh (no network
 ( python scripts/test_public_text.py )
 )
 
-if preflight_paths paths '["src/scene_image.rs", "src/sprite_render.rs", "src/vrm_render.rs", "tests/scene_image.rs", "scripts/scene_image_mutants.py", ".github/workflows/scene-image-mutants.yml"]'; then
+if preflight_paths paths '["src/scene_image.rs", "src/sprite_render.rs", "src/vrm_render.rs", "tests/scene_image.rs", "scripts/scene_image_mutants.py", "scripts/test_scene_image_mutants.py", ".github/workflows/scene-image-mutants.yml"]'; then
+step "scene-image-mutants.yml / mutants: The base-run check"
+(
+  gh_step scene-image-mutants.yml.mutants
+( python3 scripts/test_scene_image_mutants.py )
+)
+else
+  echo 'PREFLIGHT-SKIP: scene-image-mutants.yml / mutants: The base-run check: the change touches none of its push paths' >&2
+fi
+
+if preflight_paths paths '["src/scene_image.rs", "src/sprite_render.rs", "src/vrm_render.rs", "tests/scene_image.rs", "scripts/scene_image_mutants.py", "scripts/test_scene_image_mutants.py", ".github/workflows/scene-image-mutants.yml"]'; then
 step "scene-image-mutants.yml / mutants: Mutants"
 (
   gh_step scene-image-mutants.yml.mutants
@@ -1095,7 +1105,7 @@ step "ci.yml / gpu-oracle: GPU tests (--include-ignored)"
 )
 )
 
-if preflight_paths paths '["src/scene_image.rs", "src/sprite_render.rs", "src/vrm_render.rs", "tests/scene_image.rs", "scripts/scene_image_mutants.py", ".github/workflows/scene-image-mutants.yml"]'; then
+if preflight_paths paths '["src/scene_image.rs", "src/sprite_render.rs", "src/vrm_render.rs", "tests/scene_image.rs", "scripts/scene_image_mutants.py", "scripts/test_scene_image_mutants.py", ".github/workflows/scene-image-mutants.yml"]'; then
 step "scene-image-mutants.yml / mutants: The images and what was compared"
 (
   gh_step scene-image-mutants.yml.mutants
