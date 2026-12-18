@@ -15,7 +15,7 @@
 //! loss, or runs out of memory in the wait, is not covered: wgpu 25 handles both inside its own
 //! submit and wait, where it can panic or, for a loss, block.
 
-use crate::gpu_wait::{read_buffer, wait_for_gpu};
+use crate::gpu_wait::{before_host_read, read_buffer, wait_for_gpu};
 use crate::hd2d_postfx::Sprite3D;
 use crate::math::{Mat4, Vec3};
 use crate::sprite_render::{DepthSpriteError, DepthSpriteRenderer, SpriteAtlas};
@@ -389,18 +389,7 @@ impl SceneImageRenderer {
             },
             self.target.size(),
         );
-        // The CPU reads this buffer once it is mapped, and Vulkan needs a dependency from the
-        // copy to that read. wgpu does not record it when the buffer is mapped (the
-        // `TODO(#9306)` in wgpu-core's `Buffer::map_async`, resource.rs, 31.0.1), so the move to
-        // MAP_READ is recorded here, after the copy: wgpu turns it into a barrier from the copy's
-        // write to the host's read. Remove this once `map_async` records the transition itself.
-        encoder.transition_resources(
-            std::iter::once(wgpu::BufferTransition {
-                buffer: &self.readback,
-                state: wgpu::BufferUses::MAP_READ,
-            }),
-            std::iter::empty(),
-        );
+        before_host_read(&mut encoder, &self.readback);
         self.queue.submit(Some(encoder.finish()));
         let row = self.width as usize * 4;
         read_buffer(&self.device, &self.readback, |bytes| {

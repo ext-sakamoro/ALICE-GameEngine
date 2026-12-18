@@ -346,6 +346,7 @@ impl GpuContext {
                 mapped_at_creation: false,
             });
             encoder.copy_buffer_to_buffer(target, 0, &staging, 0, size);
+            crate::gpu_wait::before_host_read(&mut encoder, &staging);
             staging
         });
 

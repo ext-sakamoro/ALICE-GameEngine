@@ -42,6 +42,24 @@ pub fn wait_for_gpu(device: &wgpu::Device) -> Result<(), String> {
     }
 }
 
+/// Records, after the copies into `buffer` already in `encoder`, the move of `buffer` to
+/// `MAP_READ`, so that the CPU sees what they wrote once the buffer is mapped. Call it before
+/// `encoder` is finished, for every buffer that [`read_buffer`] reads afterwards
+///
+/// wgpu turns the move into a barrier from the copies' writes to the host's read (on Vulkan:
+/// `HOST` stage and `HOST_READ` access). Mapping does not record it: see the `TODO(#9306)` in
+/// wgpu-core's `Buffer::map_async` (resource.rs, 31.0.1). Once wgpu records the move when the
+/// buffer is mapped, this call can go
+pub fn before_host_read(encoder: &mut wgpu::CommandEncoder, buffer: &wgpu::Buffer) {
+    encoder.transition_resources(
+        std::iter::once(wgpu::BufferTransition {
+            buffer,
+            state: wgpu::BufferUses::MAP_READ,
+        }),
+        std::iter::empty(),
+    );
+}
+
 /// Maps `buffer`, waits, and returns what `read` makes of its bytes. The buffer is unmapped
 /// afterwards, and needs `wgpu::BufferUsages::MAP_READ`
 ///

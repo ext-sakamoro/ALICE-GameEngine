@@ -123,6 +123,7 @@ mod gpu {
             },
             size,
         );
+        alice_game_engine::gpu_wait::before_host_read(&mut enc, &buf);
         queue.submit(Some(enc.finish()));
         alice_game_engine::gpu_wait::read_buffer(&device, &buf, <[u8]>::to_vec).expect("read back")
     }

@@ -1940,6 +1940,7 @@ mod gpu {
                 },
                 size,
             );
+            crate::gpu_wait::before_host_read(&mut enc, &readback);
             self.queue.submit(Some(enc.finish()));
             crate::gpu_wait::read_buffer(&self.device, &readback, |data| {
                 let mut out = Vec::with_capacity((row * self.height) as usize);
