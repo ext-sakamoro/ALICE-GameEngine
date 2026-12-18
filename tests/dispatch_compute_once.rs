@@ -126,8 +126,10 @@ mod gpu {
 /// queue and every argument through unchanged
 #[test]
 fn the_method_only_calls_the_free_function() {
+    // a Windows checkout may give the file CRLF line ends; the shape below is written with LF
     let src = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/gpu.rs"))
-        .expect("src/gpu.rs");
+        .expect("src/gpu.rs")
+        .replace("\r\n", "\n");
     let head = "    pub fn dispatch_compute_once(\n        &self,";
     assert_eq!(src.matches(head).count(), 1, "one method");
     let start = src.find(head).expect("method");
