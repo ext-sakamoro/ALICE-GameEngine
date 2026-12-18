@@ -95,6 +95,7 @@ fn main() {
             depth_or_array_layers: 6,
         },
     );
+    alice_game_engine::gpu_wait::before_host_read(&mut encoder, &readback);
     queue.submit(std::iter::once(encoder.finish()));
 
     // every wait and mapped read of the engine goes through gpu_wait

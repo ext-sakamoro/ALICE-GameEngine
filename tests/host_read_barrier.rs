@@ -5,8 +5,9 @@
 //! [`gpu_wait::before_host_read`] is called. This scan reads the sources, not the program, so a
 //! new readback without the call fails here on every adapter, GPU or not
 //!
-//! Counted, each on its own: mappings (`map_async`, only inside `gpu_wait`), reads
-//! (`read_buffer(` calls), and calls of `before_host_read` that name the same buffer as the read
+//! Every `.rs` file under the crate's directory is read (all but build output and hidden
+//! directories), so a readback in a new directory is seen too. Counted, each on its own:
+//! mappings (`map_async`, only inside `gpu_wait`), reads (`read_buffer(` calls), and calls of `before_host_read` that name the same buffer as the read
 //! below them, within [`BACK`] lines before the encoder is submitted. Nothing counted is a failure
 //!
 //! [`gpu_wait::before_host_read`]: alice_game_engine::gpu_wait::before_host_read
@@ -27,6 +28,12 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
+            // build output and hidden directories (.git and the like) hold no sources of ours
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if name.starts_with('.') || name.starts_with("target") {
+                continue;
+            }
             rust_files(&path, out);
         } else if path.extension().is_some_and(|e| e == "rs")
             && path.file_name().is_some_and(|n| n != THIS_FILE)
@@ -39,9 +46,7 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
 fn sources() -> Vec<(PathBuf, String)> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files = Vec::new();
-    for dir in ["src", "tests", "examples", "benches"] {
-        rust_files(&root.join(dir), &mut files);
-    }
+    rust_files(root, &mut files);
     files.sort();
     files
         .into_iter()

@@ -223,6 +223,7 @@ fn main() {
         label: Some("bvh-readback-enc"),
     });
     enc.copy_buffer_to_buffer(&nodes_buf, 0, &readback, 0, readback_size);
+    alice_game_engine::gpu_wait::before_host_read(&mut enc, &readback);
     queue.submit(std::iter::once(enc.finish()));
     // every wait and mapped read of the engine goes through gpu_wait
     let bytes = alice_game_engine::gpu_wait::read_buffer(&device, &readback, <[u8]>::to_vec)
