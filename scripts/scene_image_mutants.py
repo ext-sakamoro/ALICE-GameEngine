@@ -3,15 +3,17 @@
 error tests in the module red. Needs a GPU adapter (the tests are #[ignore]d without one). Run from
 the repository root:
     python3 scripts/scene_image_mutants.py
-The base run must pass 14 tests. A mutant that does not compile, or whose run is not 14 tests, is an
-error and not a catch. The file is restored after each."""
+The base run must pass every test of the two files, counted from their `#[test]` lines (more than
+0). A mutant that does not compile, or whose run is not that many tests, is an error and not a
+catch. The file is restored after each."""
 import pathlib
 import re
 import subprocess
 import sys
 
 TARGET = pathlib.Path("src/scene_image.rs")
-TESTS = 14
+# the files whose tests `run` runs: the module's own tests and the integration tests
+TEST_FILES = (TARGET, pathlib.Path("tests/scene_image.rs"))
 MUTANTS = [
     # the implementation
     ("aspect ignored", "camera.view_proj(self.width as f32 / self.height as f32)", "camera.view_proj(1.0)"),
@@ -32,6 +34,16 @@ MUTANTS = [
     ("images in the wrong order", "self.images.iter().collect();", "self.images.iter().rev().collect();"),
     ("clear colour not passed on", "&seen, &[], clear, &self.view", "&seen, &[], [0.0; 4], &self.view"),
 ]
+
+
+def expected_tests(texts: list[str]) -> int:
+    """The number of `#[test]` lines in `texts`."""
+    return sum(len(re.findall(r"^\s*#\[test\]", t, re.M)) for t in texts)
+
+
+def base_ok(code: int, ran: int, expected: int) -> bool:
+    """A base run counts when it passed, ran every counted test and counted more than none."""
+    return code == 0 and expected > 0 and ran == expected
 
 
 def run() -> tuple[int, int, list[str], str]:
@@ -56,9 +68,10 @@ def main() -> int:
     for name, old, _ in MUTANTS:
         if source.count(old) != 1:
             sys.exit(f"anchor found {source.count(old)} times: {name}")
+    tests = expected_tests([f.read_text(encoding="utf-8") for f in TEST_FILES])
     code, ran, failed, out = run()
-    print(f"BASE rc={code} ran={ran} failed={failed}", flush=True)
-    if code != 0 or ran != TESTS:
+    print(f"BASE rc={code} ran={ran} counted={tests} failed={failed}", flush=True)
+    if not base_ok(code, ran, tests):
         print(out[-4000:])
         return 1
     red = 0
@@ -68,7 +81,7 @@ def main() -> int:
             code, ran, failed, out = run()
         finally:
             TARGET.write_text(source, encoding="utf-8")
-        verdict = "ERROR" if ran != TESTS else ("RED" if failed else "SURVIVED")
+        verdict = "ERROR" if ran != tests else ("RED" if failed else "SURVIVED")
         red += verdict == "RED"
         print(f"MUTANT {verdict:8} ran={ran} {name}: {failed}", flush=True)
         if verdict == "ERROR":
