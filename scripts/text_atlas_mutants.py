@@ -44,7 +44,8 @@ M = [
     ("line: origin dropped", "origin: (-left as i32, -top as i32),", "origin: (0, 0),"),
     ("line: a size of 0 or less taken", "if !size.is_finite() || size <= 0.0 {", "if !size.is_finite() {"),
     ("line: pixel corners, not centres", "let x = left + col as f32 + 0.5;", "let x = left + col as f32;"),
-    ("line: a blank line drawn", "quads.first().ok_or(AtlasError::Empty)?;", ""),
+    ("line: an image that inks nothing returned", "        if inked == 0 {\n            return Err(AtlasError::Empty);\n        }\n", ""),
+    ("line: the size cap removed", "if span_x.is_nan() || span_y.is_nan() || span_x > side || span_y > side {", "if false {"),
 ]
 BASE = 11
 

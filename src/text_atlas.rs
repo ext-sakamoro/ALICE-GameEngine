@@ -46,6 +46,8 @@ pub enum AtlasError {
     Empty,
     /// A size that is not a finite number above zero.
     BadSize,
+    /// A line image wider or taller than [`MAX_LINE_SIDE`] pixels.
+    TooLarge,
 }
 
 impl fmt::Display for AtlasError {
@@ -54,6 +56,10 @@ impl fmt::Display for AtlasError {
             Self::GlyphMissing(c) => write!(f, "no glyph for {c:?} (U+{:04X})", *c as u32),
             Self::Empty => write!(f, "no characters to build the atlas from"),
             Self::BadSize => write!(f, "the size must be a finite number above zero"),
+            Self::TooLarge => write!(
+                f,
+                "the line image would be over {MAX_LINE_SIDE} pixels on a side"
+            ),
         }
     }
 }
@@ -89,6 +95,10 @@ pub struct GlyphQuad {
     pub u1: f32,
     pub v1: f32,
 }
+
+/// The longest side of a [`GlyphAtlas::line_image`], in pixels: larger is refused before any
+/// pixel is allocated.
+pub const MAX_LINE_SIDE: u32 = 16384;
 
 /// One line of text drawn into an RGBA8 image (rows top first): the ink colour where a glyph is,
 /// transparent (all 0) elsewhere. The image is the bounding box of the line's quads, whole pixels.
@@ -230,8 +240,9 @@ impl GlyphAtlas {
     ///
     /// # Errors
     /// [`AtlasError::BadSize`] for a size that is not finite or not above zero,
-    /// [`AtlasError::GlyphMissing`] as [`GlyphAtlas::layout`], [`AtlasError::Empty`] for a line
-    /// with no drawn glyph.
+    /// [`AtlasError::GlyphMissing`] as [`GlyphAtlas::layout`], [`AtlasError::TooLarge`] for an
+    /// image over [`MAX_LINE_SIDE`] on a side, [`AtlasError::Empty`] for a line that inks no
+    /// pixel (no drawn glyph, or glyphs too small to cover a pixel centre).
     #[allow(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
@@ -243,7 +254,6 @@ impl GlyphAtlas {
             return Err(AtlasError::BadSize);
         }
         let quads = self.layout(text, size)?;
-        quads.first().ok_or(AtlasError::Empty)?;
         let left = quads
             .iter()
             .map(|q| q.x0)
@@ -264,8 +274,19 @@ impl GlyphAtlas {
             .map(|q| q.y1)
             .fold(f32::NEG_INFINITY, f32::max)
             .ceil();
-        let (width, height) = ((right - left) as u32, (bottom - top) as u32);
-        let mut rgba = vec![0u8; (width as usize) * (height as usize) * 4];
+        let (span_x, span_y) = (right - left, bottom - top);
+        // an infinite span is above the cap; NaN is refused by name
+        let side = MAX_LINE_SIDE as f32;
+        if span_x.is_nan() || span_y.is_nan() || span_x > side || span_y > side {
+            return Err(AtlasError::TooLarge);
+        }
+        let (width, height) = (span_x as u32, span_y as u32);
+        let bytes = (width as usize)
+            .checked_mul(height as usize)
+            .and_then(|n| n.checked_mul(4))
+            .ok_or(AtlasError::TooLarge)?;
+        let mut rgba = vec![0u8; bytes];
+        let mut inked = 0usize;
         let last = (CELL - 1) as f32;
         for q in &quads {
             let tile = self.tile(q.ch).ok_or(AtlasError::GlyphMissing(q.ch))?;
@@ -287,9 +308,13 @@ impl GlyphAtlas {
                     if tile[t * CELL as usize + k] >= 128 {
                         let at = (row as usize * width as usize + col as usize) * 4;
                         rgba[at..at + 4].copy_from_slice(&ink);
+                        inked += 1;
                     }
                 }
             }
+        }
+        if inked == 0 {
+            return Err(AtlasError::Empty);
         }
         Ok(LineImage {
             width,

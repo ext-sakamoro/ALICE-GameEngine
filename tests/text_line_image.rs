@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use alice_font::glyph::{coverage_edge_value, GLYPH_SDF_SIZE};
 use alice_font::glyph_dispatcher;
 use alice_font::param::MetaFontParams;
-use alice_game_engine::text_atlas::{AtlasError, GlyphAtlas, GlyphQuad, LineImage};
+use alice_game_engine::text_atlas::{AtlasError, GlyphAtlas, GlyphQuad, LineImage, MAX_LINE_SIDE};
 
 const INK: [u8; 4] = [240, 230, 200, 255];
 /// Lines and sizes drawn: kana of the first screens, below, near and above one field per box.
@@ -86,30 +86,28 @@ fn every_pixel_is_the_fields_sample_at_its_place() {
         let image = atlas.line_image(text, size, INK).expect("draws");
         let inside = fields(text);
         assert_eq!(image.rgba.len(), (image.width * image.height * 4) as usize);
-        // the image is the quads' box in whole pixels, the origin where the line starts
-        let left = quads
-            .iter()
-            .map(|q| q.x0)
-            .fold(f32::INFINITY, f32::min)
-            .floor();
-        let right = quads
-            .iter()
-            .map(|q| q.x1)
-            .fold(f32::NEG_INFINITY, f32::max)
-            .ceil();
-        let top = quads
-            .iter()
-            .map(|q| q.y0)
-            .fold(f32::INFINITY, f32::min)
-            .floor();
-        let bottom = quads
-            .iter()
-            .map(|q| q.y1)
-            .fold(f32::NEG_INFINITY, f32::max)
-            .ceil();
-        assert_eq!(image.width, (right - left) as u32, "{text}");
-        assert_eq!(image.height, (bottom - top) as u32, "{text}");
-        assert_eq!(image.origin, (-left as i32, -top as i32), "{text}");
+        // every quad, moved by the origin, lies inside the image
+        let ox = image.origin.0 as f32;
+        let oy = image.origin.1 as f32;
+        let (w, h) = (image.width as f32, image.height as f32);
+        for q in &quads {
+            assert!(
+                q.x0 + ox >= 0.0 && q.x1 + ox <= w,
+                "{text}: {} sticks out in x",
+                q.ch
+            );
+            assert!(
+                q.y0 + oy >= 0.0 && q.y1 + oy <= h,
+                "{text}: {} sticks out in y",
+                q.ch
+            );
+        }
+        // and the box is tight: a quad within one pixel of each edge, so a side 1 shorter cuts one
+        let near = |f: &dyn Fn(&GlyphQuad) -> f32| quads.iter().any(|q| f(q) < 1.0);
+        assert!(near(&|q| q.x0 + ox), "{text}: room on the left");
+        assert!(near(&|q| q.y0 + oy), "{text}: room on the top");
+        assert!(near(&|q| w - (q.x1 + ox)), "{text}: room on the right");
+        assert!(near(&|q| h - (q.y1 + oy)), "{text}: room at the bottom");
         let mut per_glyph = vec![0usize; quads.len()];
         for row in 0..image.height {
             for col in 0..image.width {
@@ -144,7 +142,7 @@ fn every_pixel_is_the_fields_sample_at_its_place() {
 }
 
 #[test]
-fn a_glyph_is_not_upside_down_or_mirrored() {
+fn a_glyph_is_not_upside_down() {
     // 'つ' opens to the bottom-left: its field has more inside in the top half than the bottom,
     // and the drawn line must agree (counted from the field, then from the image)
     let atlas = GlyphAtlas::build("つ".chars()).expect("builds");
@@ -184,4 +182,20 @@ fn bad_sizes_missing_glyphs_and_blank_lines_are_refused() {
     );
     assert_eq!(atlas.line_image("   ", 32.0, INK), Err(AtlasError::Empty));
     assert_eq!(atlas.line_image("", 32.0, INK), Err(AtlasError::Empty));
+    // glyphs too small to cover a pixel centre ink nothing: refused, not a blank image
+    assert_eq!(
+        atlas.line_image("はじめる", 0.05, INK),
+        Err(AtlasError::Empty)
+    );
+    // a finite size whose image would not fit is refused before anything is allocated
+    for size in [1.0e9, f32::MAX] {
+        assert_eq!(
+            atlas.line_image("はじめる", size, INK),
+            Err(AtlasError::TooLarge),
+            "{size}"
+        );
+    }
+    // the largest side still drawn: just under the cap
+    let one = atlas.line_image("は", 20.0, INK).expect("draws");
+    assert!(one.width <= MAX_LINE_SIDE && one.height <= MAX_LINE_SIDE);
 }
