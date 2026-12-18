@@ -322,43 +322,14 @@ impl GpuContext {
         workgroups: (u32, u32, u32),
         readback_target: Option<(&wgpu::Buffer, u64)>,
     ) -> Result<Vec<u8>, String> {
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("alice-compute-once"),
-            });
-
-        {
-            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("alice-compute-once-pass"),
-                timestamp_writes: None,
-            });
-            pass.set_pipeline(pipeline);
-            pass.set_bind_group(0, bind_group, &[]);
-            pass.dispatch_workgroups(workgroups.0, workgroups.1, workgroups.2);
-        }
-
-        let staging = readback_target.map(|(target, size)| {
-            let staging = self.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("alice-compute-once-staging"),
-                size,
-                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-                mapped_at_creation: false,
-            });
-            encoder.copy_buffer_to_buffer(target, 0, &staging, 0, size);
-            crate::gpu_wait::before_host_read(&mut encoder, &staging);
-            staging
-        });
-
-        self.queue.submit(std::iter::once(encoder.finish()));
-
-        if let Some(staging) = staging {
-            read_buffer(&self.device, &staging, <[u8]>::to_vec)
-        } else {
-            // No readback requested: still wait so the queue drains.
-            wait_for_gpu(&self.device)?;
-            Ok(Vec::new())
-        }
+        dispatch_compute_once(
+            &self.device,
+            &self.queue,
+            pipeline,
+            bind_group,
+            workgroups,
+            readback_target,
+        )
     }
 
     /// Creates a `wgpu::Texture` from raw RGBA8 pixel data.
@@ -620,5 +591,57 @@ mod tests {
             PresentMode::Immediate,
         ];
         assert_eq!(modes.len(), 3);
+    }
+}
+
+/// Dispatches `pipeline` once with `bind_group` bound at group 0, waits for the GPU, and returns
+/// the first `size` bytes of `readback_target` (if any). The same as
+/// [`GpuContext::dispatch_compute_once`], for a device and queue made without a window
+///
+/// # Errors
+///
+/// What the device reported while waiting or mapping
+pub fn dispatch_compute_once(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    pipeline: &wgpu::ComputePipeline,
+    bind_group: &wgpu::BindGroup,
+    workgroups: (u32, u32, u32),
+    readback_target: Option<(&wgpu::Buffer, u64)>,
+) -> Result<Vec<u8>, String> {
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        label: Some("alice-compute-once"),
+    });
+
+    {
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("alice-compute-once-pass"),
+            timestamp_writes: None,
+        });
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, bind_group, &[]);
+        pass.dispatch_workgroups(workgroups.0, workgroups.1, workgroups.2);
+    }
+
+    let staging = readback_target.map(|(target, size)| {
+        let staging = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("alice-compute-once-staging"),
+            size,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        encoder.copy_buffer_to_buffer(target, 0, &staging, 0, size);
+        crate::gpu_wait::before_host_read(&mut encoder, &staging);
+        staging
+    });
+
+    queue.submit(std::iter::once(encoder.finish()));
+
+    if let Some(staging) = staging {
+        read_buffer(device, &staging, <[u8]>::to_vec)
+    } else {
+        // No readback requested: still wait so the queue drains.
+        wait_for_gpu(device)?;
+        Ok(Vec::new())
     }
 }

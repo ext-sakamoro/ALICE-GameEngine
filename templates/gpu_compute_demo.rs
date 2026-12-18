@@ -117,34 +117,17 @@ fn main() {
         ],
     });
 
-    // Use the gpu module's one-shot dispatch helper (read back the
-    // irradiance buffer to verify the compute actually wrote).
-    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-        label: Some("alice-gpu-compute-demo-encoder"),
-    });
-    {
-        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-            label: Some("alice-gpu-compute-demo-pass"),
-            timestamp_writes: None,
-        });
-        pass.set_pipeline(&gpu_volume.pipeline);
-        pass.set_bind_group(0, &bind_group, &[]);
-        let (gx, gy, gz) = DdgiVolumeGpu::workgroup_count(probe_count);
-        pass.dispatch_workgroups(gx, gy, gz);
-    }
-    let readback = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("ddgi-readback"),
-        size: (total_floats * 4) as u64,
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
-    encoder.copy_buffer_to_buffer(&irradiance_buf, 0, &readback, 0, (total_floats * 4) as u64);
-    alice_game_engine::gpu_wait::before_host_read(&mut encoder, &readback);
-    queue.submit(std::iter::once(encoder.finish()));
-
-    // every wait and mapped read of the engine goes through gpu_wait
-    let data = alice_game_engine::gpu_wait::read_buffer(&device, &readback, <[u8]>::to_vec)
-        .expect("read back the result");
+    // the gpu module's one-shot dispatch helper: dispatch, copy the irradiance buffer out and
+    // read it back once the GPU is done
+    let data = alice_game_engine::gpu::dispatch_compute_once(
+        &device,
+        &queue,
+        &gpu_volume.pipeline,
+        &bind_group,
+        DdgiVolumeGpu::workgroup_count(probe_count),
+        Some((&irradiance_buf, (total_floats * 4) as u64)),
+    )
+    .expect("read back the result");
     let floats: &[f32] = bytemuck::cast_slice(&data);
 
     let max = floats.iter().copied().fold(f32::NEG_INFINITY, f32::max);
