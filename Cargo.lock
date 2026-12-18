@@ -42,7 +42,6 @@ dependencies = [
  "alice-physics",
  "alice-sdf",
  "approx",
- "ash",
  "axum",
  "bytemuck",
  "cpal",

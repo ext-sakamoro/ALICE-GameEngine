@@ -165,9 +165,6 @@ pub mod gpu;
 pub mod gpu_wait;
 
 #[cfg(feature = "gpu")]
-mod host_read;
-
-#[cfg(feature = "gpu")]
 pub mod window_surface;
 
 #[cfg(feature = "gpu")]
