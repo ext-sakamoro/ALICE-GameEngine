@@ -139,6 +139,7 @@ fn main() {
         mapped_at_creation: false,
     });
     encoder.copy_buffer_to_buffer(&irradiance_buf, 0, &readback, 0, (total_floats * 4) as u64);
+    alice_game_engine::gpu_wait::before_host_read(&mut encoder, &readback);
     queue.submit(std::iter::once(encoder.finish()));
 
     // every wait and mapped read of the engine goes through gpu_wait
