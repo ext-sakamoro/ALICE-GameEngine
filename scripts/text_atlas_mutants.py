@@ -42,7 +42,7 @@ def run(tree, env):
     total, failed, cerr = 0, set(), False
     for args in (["--test", "text_atlas"], ["--doc", "text_atlas"]):
         r = subprocess.run(["cargo", "test", "--features", "font", *args], cwd=tree, env=env,
-                           capture_output=True, text=True)
+                           capture_output=True, text=True, encoding="utf-8", errors="replace")
         out = r.stdout + r.stderr
         total += sum(int(x) for x in re.findall(r"test result: \w+\. (\d+) passed", out))
         failed |= set(re.findall(r"^test (.+?) \.\.\. FAILED", out, re.M))
@@ -56,7 +56,7 @@ def sha(p):
 
 def main():
     dirty = subprocess.run(["git", "status", "--porcelain", "--", *FILES], capture_output=True,
-                           text=True).stdout.strip()
+                           text=True, encoding="utf-8", errors="replace").stdout.strip()
     if dirty:
         print(f"these differ from HEAD, commit them first (the mutants are made from HEAD):\n{dirty}")
         return 1
