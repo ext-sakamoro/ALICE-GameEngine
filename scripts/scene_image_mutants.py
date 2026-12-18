@@ -3,7 +3,7 @@
 error tests in the module red. Needs a GPU adapter (the tests are #[ignore]d without one). Run from
 the repository root:
     python3 scripts/scene_image_mutants.py
-The base run must pass 12 tests. A mutant that does not compile, or whose run is not 12 tests, is an
+The base run must pass 14 tests. A mutant that does not compile, or whose run is not 14 tests, is an
 error and not a catch. The file is restored after each."""
 import pathlib
 import re
@@ -11,7 +11,7 @@ import subprocess
 import sys
 
 TARGET = pathlib.Path("src/scene_image.rs")
-TESTS = 12
+TESTS = 14
 MUTANTS = [
     # the implementation
     ("aspect ignored", "camera.view_proj(self.width as f32 / self.height as f32)", "camera.view_proj(1.0)"),
@@ -20,6 +20,8 @@ MUTANTS = [
     ("1 sample per pixel", "const SAMPLES: u32 = 4;", "const SAMPLES: u32 = 1;"),
     ("device error dropped", "match loss(lost).or(reported) {", "match loss(lost).and(reported) {"),
     ("a lost device still used", "if let Some(e) = loss(lost) {", "if let Some(e) = loss(lost).filter(|_| false) {"),
+    ("no poll before the call", "    // a destroyed device says so only through the lost callback, which runs at a poll\n    if let Err(e) = poll_due(device) {\n        return Err(SceneImageError::Device(e));\n    }\n", "    // a destroyed device says so only through the lost callback, which runs at a poll\n"),
+    ("no poll after the call", "    let reported = validation.or(memory).map(|e| e.to_string());\n    if let Err(e) = poll_due(device) {\n        return Err(SceneImageError::Device(e));\n    }\n", "    let reported = validation.or(memory).map(|e| e.to_string());\n"),
     ("a failed draw's objects kept", "self.toon.forget_kept();", ""),
     ("a software adapter called hardware", "wgpu::DeviceType::Cpu => SceneAdapterKind::Software,", "wgpu::DeviceType::Cpu => SceneAdapterKind::Hardware,"),
     ("an unknown adapter called hardware", "wgpu::DeviceType::VirtualGpu | wgpu::DeviceType::Other => SceneAdapterKind::Unknown,", "wgpu::DeviceType::VirtualGpu | wgpu::DeviceType::Other => SceneAdapterKind::Hardware,"),
