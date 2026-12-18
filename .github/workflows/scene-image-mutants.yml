@@ -6,7 +6,6 @@ on:
     branches: ["ci/**"]
     paths:
       - src/scene_image.rs
-      - src/host_read.rs
       - src/sprite_render.rs
       - src/vrm_render.rs
       - tests/scene_image.rs
