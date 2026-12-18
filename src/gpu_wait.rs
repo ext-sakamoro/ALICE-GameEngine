@@ -31,7 +31,11 @@ pub fn wait_for_gpu(device: &wgpu::Device) -> Result<(), String> {
         submission_index: None,
         timeout: Some(LONGEST_WAIT),
     };
-    match catch_unwind(AssertUnwindSafe(|| device.poll(wait))) {
+    poll(device, wait)
+}
+
+fn poll(device: &wgpu::Device, kind: wgpu::PollType) -> Result<(), String> {
+    match catch_unwind(AssertUnwindSafe(|| device.poll(kind))) {
         Ok(Ok(_)) => Ok(()),
         Ok(Err(e)) => Err(e.to_string()),
         Err(panic) => match panic.downcast::<String>() {
@@ -40,6 +44,18 @@ pub fn wait_for_gpu(device: &wgpu::Device) -> Result<(), String> {
             Err(other) => resume_unwind(other),
         },
     }
+}
+
+/// Runs, without waiting, the callbacks that are due, the device-lost one among them. On wgpu 31
+/// `Device::destroy` only marks the device invalid; the lost callback (reason `Destroyed`) runs
+/// at the next poll once the queue is empty (wgpu-core 31.0.1, `Device::maintain` in
+/// device/resource.rs), and creating resources on it reports no error to the error scopes
+///
+/// # Errors
+///
+/// What the device reported, as [`wait_for_gpu`]
+pub fn poll_due(device: &wgpu::Device) -> Result<(), String> {
+    poll(device, wgpu::PollType::Poll)
 }
 
 /// Records, after the copies into `buffer` already in `encoder`, the move of `buffer` to
