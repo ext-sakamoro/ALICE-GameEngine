@@ -592,6 +592,7 @@ mod tests {
                 depth_or_array_layers: 1,
             },
         );
+        crate::gpu_wait::before_host_read(&mut enc, &readback);
         queue.submit(std::iter::once(enc.finish()));
 
         let off = (32 * 64 + 32) * 4;

@@ -378,6 +378,7 @@ pub fn render_sprite_to_rgba8(
             depth_or_array_layers: 1,
         },
     );
+    crate::gpu_wait::before_host_read(&mut enc, &readback);
     queue.submit(std::iter::once(enc.finish()));
 
     crate::gpu_wait::read_buffer(&device, &readback, |data| {
@@ -814,6 +815,7 @@ fn render_with_wgsl(
             depth_or_array_layers: 1,
         },
     );
+    crate::gpu_wait::before_host_read(&mut enc, &readback);
     queue.submit(std::iter::once(enc.finish()));
 
     crate::gpu_wait::read_buffer(&device, &readback, |data| {

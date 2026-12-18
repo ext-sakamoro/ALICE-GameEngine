@@ -440,6 +440,7 @@ mod gpu {
                 depth_or_array_layers: 1,
             },
         );
+        alice_game_engine::gpu_wait::before_host_read(&mut enc, &buf);
         queue.submit(Some(enc.finish()));
         alice_game_engine::gpu_wait::read_buffer(&device, &buf, <[u8]>::to_vec).expect("read back")
     }
