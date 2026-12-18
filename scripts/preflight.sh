@@ -6,7 +6,7 @@
 # Run `--quick` before every push.
 #
 # usage: scripts/preflight.sh [--quick]   (--quick skips the test / bench suites)
-# generator rev cf857ac0bd4f9219cdaa5d89a4ec6a1cbf34ba05
+# generator rev b0f3c766bca66cb7b2ed327bc248b8a17c4ad809
 set -euo pipefail
 [ -z "${ALICE_PREFLIGHT_RUNNING:-}" ] || { echo "preflight: already running in this process tree (pid ${ALICE_PREFLIGHT_RUNNING}): a step runs this file again" >&2; exit 1; }
 export ALICE_PREFLIGHT_RUNNING=$$
@@ -26,7 +26,11 @@ cd "$(dirname "$0")/.."
 # the prefix (labels are not unique: 11-30 four receipts waited as one label, and ranking one reordered them all): their tickets are named `00<rank, 2 digits><0 land | 1 work><start time>-<pid>`, so they sort first for
 # every copy of this block, an older one too (it sorts the names). A waiter re-reads the file each poll and renames
 # its ticket when its rank changes; an unlisted label keeps the names above; a line that is not a label is ignored
-# with a warning; a rank never takes a held slot. The light slot (heavy_slot_acquire <label> <tool> <class> light)
+# with a warning; a rank never takes a held slot. A take started with `run --last` (heavy_slot_acquire's 5th argument
+# `last`) writes `9<start time>-<pid>`, which sorts after every land and work name for its whole wait: it is never
+# promoted by age, a priority line does not rank it, and it takes a slot only as the first live ticket (not past
+# waiters the disk or the one-work rule holds). 2026-12-16: a take ruled lowest priority was queued on an empty queue,
+# kept its arrival for 2.8 h, and five takes asked later waited behind it. The light slot (heavy_slot_acquire <label> <tool> <class> light)
 # is the same with light.0, queue-light/, info-light.0 and a `light-keeper` title. A waiter prints its place and its wait once a minute. The keeper of slot k names
 # itself `alice-heavy-slot keeper slot=<k> holder=<pid> dirhex=<the dir's bytes in hex> end` (its process title,
 # which no file cleanup removes; the dir in hex so no dir can end the title early), and the holder of slot k is read
@@ -122,10 +126,11 @@ heavy_slot_close_lock_fds() {
   for k in $(seq 0 $(($1 - 1))); do eval "exec $((20 + k))>&-"; done
 }
 heavy_slot_acquire() {
-  local label=$1 tool=$2 class=${3:-${ALICE_HEAVY_SLOT_CLASS:-work}} pool=${4:-heavy} d n k f line err \
+  local label=$1 tool=$2 class=${3:-${ALICE_HEAVY_SLOT_CLASS:-work}} pool=${4:-heavy} last=${5:-} d n k f line err \
     limit="${ALICE_HEAVY_SLOT_TIMEOUT:-}" stall="${ALICE_HEAVY_SLOT_STALL_SECS:-10800}" age="${ALICE_HEAVY_SLOT_AGE_SECS:-9000}" queue=queue lock=lock. \
     info=info. title=keeper
   case "$class" in land | work) ;; *) echo "heavy slot: the class must be land or work (got '$class')" >&2; return 2 ;; esac
+  case "$last" in '' | last) ;; *) echo "heavy slot: the fifth argument is last or nothing (got '$last')" >&2; return 2 ;; esac
   # a waiter gives up when its place has not moved up for ALICE_HEAVY_SLOT_STALL_SECS (default 3 h: no holder finished
   # in that time), or past ALICE_HEAVY_SLOT_TIMEOUT in all (default 8 h, far above the longest wait seen, 2.7 h on
   # 2026-11-07); a run still moving up is never dropped for its total wait alone before that (a 2 h total limit dropped
@@ -186,7 +191,8 @@ heavy_slot_acquire() {
   # descriptor open for `<(exec perl … 7>&-)`, measured 2026-11-25; and fd 9 / 5, a held slot's lock: every helper
   # closes them, only the command keeps them)
   exec 8< <(exec 7>&- 9>&- 5>&-; exec perl -MFcntl=:flock -MTime::HiRes=time,sleep -e '
-    my ($dir, $n, $limit, $stall, $class, $age, $qname, $lock, $title, $label, $rkey, $hold, $dscript, $dkey, $pool, $infop) = @ARGV;
+    my ($dir, $n, $limit, $stall, $class, $age, $qname, $lock, $title, $label, $rkey, $hold, $dscript, $dkey, $pool, $infop, $last) = @ARGV;
+    $last = (defined $last && $last eq "last") ? 1 : 0;  # (goes after every other waiter, whenever it asked)
     my $orig = $class;  # (a promoted work waiter ranks as land but is still a work take for the one-work rule)
     # disk (disk_reserve.py admit): the head of the queue takes a slot only when the disk can hold its build next to
     # what the running takes will still grow; asked at most every 5 s while first (it reads df and the small files
@@ -219,6 +225,7 @@ heavy_slot_acquire() {
     my $headsha = `git rev-parse HEAD 2>/dev/null` // ""; chomp $headsha;
     $headsha = "" unless $headsha =~ /^[0-9a-f]{40}$/;
     my $name = sub {
+      return "9$stamp-$$" if $last;  # (a start time begins with 1, so a 9 sorts after land, work and ranked names)
       my $r;
       if (defined $label && open(my $pf, "<", "$dir/priority")) {
         my ($i, $ln) = (0, 0);
@@ -358,7 +365,7 @@ heavy_slot_acquire() {
       # 15 s; a copy of this block from before the markers writes none, so nobody passes it)
       # (or, for a land waiter only, held by the one-work rule: a `.work-<ticket>` marker fresher than 15 s; work
       # waiters keep their order among themselves)
-      my $eligible = defined $place && ($place == 0 || !grep {
+      my $eligible = defined $place && ($place == 0 || !$last && !grep {
         my $md = (stat("$q/.disk-$live[$_]"))[9]; my $mw = (stat("$q/.work-$live[$_]"))[9];
         !(($dscript ne "" && defined $md && time - $md <= 15) || ($orig ne "work" && defined $mw && time - $mw <= 15)) } 0 .. $place - 1);
       # a work waiter behind waiters that are all held by the disk or the one-work rule may not pass them, but it is
@@ -392,8 +399,9 @@ heavy_slot_acquire() {
         }
       }
       my $w = int(time - $start);
-      if ($class eq "work" && $w >= $age) { $class = "land (promoted)" }  # (renamed at the next poll)
+      if ($class eq "work" && !$last && $w >= $age) { $class = "land (promoted)" }  # (renamed at the next poll)
       if (defined $place && (!defined $best || $place < $best)) { $best = $place; $moved = time }
+      $moved = time if $last;  # (losing its place to later takes is what it asked for: only the total limit ends it)
       if ($w >= $limit) { unlink $res if $res ne ""; $clear->(); print "timeout\n"; exit 1 }
       if (time - $moved >= $stall) { unlink $res if $res ne ""; $clear->(); print "stalled\n"; exit 1 }
       if ($res ne "" && time - $touched >= 30) { utime(undef, undef, $res); $touched = time }
@@ -401,7 +409,7 @@ heavy_slot_acquire() {
       sleep 0.2;
       exit 3 if getppid() != $parent;
     }
-  ' "$d" "$n" "$limit" "$stall" "$class" "$age" "$queue" "$lock" "$title" "$label" "$rkey" "$hold" "$dscript" "$dkey" "$pool" "$info")
+  ' "$d" "$n" "$limit" "$stall" "$class" "$age" "$queue" "$lock" "$title" "$label" "$rkey" "$hold" "$dscript" "$dkey" "$pool" "$info" "$last")
   while IFS= read -r line <&8; do
     case "$line" in
       "pid "*) HEAVY_SLOT_KEEPER=${line#pid } ;;
@@ -647,6 +655,21 @@ heavy_slot_tree_mib() {
   heavy_slot_tree_in "$1" "${2:-}" | awk '{ s += $2 } END { printf "%d", s / 1024 }'
 }
 # whether $1 runs (a zombie has ended: a watcher started by the process it watches outlives it until reaped)
+# the cap kill names the process it charges (12-09: a run died at the 8 GiB cap with only
+# `exceeded by 8148 .../Python`, and no line said which test suite that python was): one line with the
+# largest process's own MiB and its whole command line, read before the kill (after it the process is gone), and the
+# short name where ps cannot give the command line
+# (a long one keeps its first and last 200 characters: a runner's suite name is often its last argument)
+heavy_slot_cmdline() {
+  ps -ww -o command= -p "$1" 2>/dev/null |
+    awk 'NR == 1 { if (length($0) > 400) print substr($0, 1, 200) " ... " substr($0, length($0) - 199); else print }'
+}
+heavy_slot_name_top() {
+  local top=$1 cmd
+  cmd=$(heavy_slot_cmdline "${top%% *}") || cmd=""
+  [ -n "$cmd" ] || cmd=$(printf '%s\n' "$top" | cut -d" " -f3-)
+  echo "[heavy-slot] the largest process: pid ${top%% *}, $(printf '%s\n' "$top" | awk '{ printf "%d", $2 / 1024 }') MiB: $cmd" >&2
+}
 heavy_slot_alive() {
   local st
   st=$(ps -o stat= -p "$1" 2>/dev/null) || return 1
@@ -683,10 +706,12 @@ heavy_slot_watch() {
       if [ "$sum" -gt "$peak" ]; then peak=$sum; heavy_slot_note_peak "$peak"; fi
       if [ "$sum" -gt "$cap" ]; then
         top=$(printf '%s\n' "$tree" | sort -k2,2nr | head -1)
+        named=$(heavy_slot_name_top "$top" 2>&1)
         heavy_slot_record_kill "$tree" rss-cap
         # shellcheck disable=SC2046 # one pid per word
         kill -9 $(printf '%s\n' "$tree" | cut -d" " -f1) 2>/dev/null || true
         echo "[heavy-slot] RSS cap $(awk -v c="$cap" 'BEGIN { printf "%g", c / 1024 }')GiB exceeded by ${top%% *} $(printf '%s\n' "$top" | cut -d" " -f3-) (tree $sum MiB, physical footprint)" >&2
+        echo "$named" >&2
         return 137
       fi
       # every held slot's tree (by its holder), the total, the holder of the largest, and the largest of the
@@ -711,10 +736,12 @@ heavy_slot_watch() {
         fi
         if [ -n "$victim" ]; then
           top=$(printf '%s\n' "$victim" | sort -k2,2nr | head -1)
+          named=$(heavy_slot_name_top "$top" 2>&1)
           heavy_slot_record_kill "$victim" rss-total-cap
           # shellcheck disable=SC2046 # one pid per word
           kill -9 $(printf '%s\n' "$victim" | cut -d" " -f1) 2>/dev/null || true
           echo "[heavy-slot] RSS total cap $(awk -v c="$total_cap" 'BEGIN { printf "%g", c / 1024 }')GiB exceeded ($total MiB in $slots slots), killed the largest tree ${top%% *} $(printf '%s\n' "$top" | cut -d" " -f3-) ($largest_sum MiB)" >&2
+          echo "$named" >&2
           [ "$largest" = "${ALICE_HEAVY_SLOT_HELD:-}" ] && return 137
         fi
       fi
@@ -912,6 +939,18 @@ relint
 ( export CARGO_TERM_COLOR="always"; cargo clippy --features physics -- -W clippy::all )
 )
 
+step "ci.yml / physics: Walled-field mutants (physics)"
+(
+  gh_step ci.yml.physics
+( export CARGO_TERM_COLOR="always"; python3 scripts/walled_field_mutants.py )
+)
+
+step "ci.yml / physics: Input-script mutants"
+(
+  gh_step ci.yml.physics
+( export CARGO_TERM_COLOR="always"; python3 scripts/input_script_mutants.py )
+)
+
 step "ci.yml / each-feature: cargo check --lib for each feature alone"
 (
   gh_step ci.yml.each-feature
@@ -955,6 +994,16 @@ step "public-text.yml / public-text: Tests of scripts/public_text.sh (no network
   gh_step public-text.yml.public-text
 ( python scripts/test_public_text.py )
 )
+
+if preflight_paths paths '["src/scene_image.rs", "src/host_read.rs", "src/sprite_render.rs", "src/vrm_render.rs", "tests/scene_image.rs", "scripts/scene_image_mutants.py", ".github/workflows/scene-image-mutants.yml"]'; then
+step "scene-image-mutants.yml / mutants: Mutants"
+(
+  gh_step scene-image-mutants.yml.mutants
+( python3 scripts/scene_image_mutants.py )
+)
+else
+  echo 'PREFLIGHT-SKIP: scene-image-mutants.yml / mutants: Mutants: the change touches none of its push paths' >&2
+fi
 
 if [[ $quick -eq 1 ]]; then
   echo; echo "preflight --quick OK (test / bench suites skipped)"; exit 0
@@ -1003,37 +1052,8 @@ step "ci.yml / physics: Test (physics)"
 (
   export CARGO_TERM_COLOR="always"
   set -o pipefail
-  cargo test --features physics 2>&1 | python3 scripts/min_passed.py lib=1044 physics_hub_analytic=23 physics_hub_degenerate=10 physics_step_refused=4 vrm_reader=10 vrm0_reader=8 vrm_node_matrix=6 vrm_occlusion=3 vrm_occlusion_reach=1 walled_field=3
+  cargo test --features physics 2>&1 | python3 scripts/min_passed.py lib=1045 input_script=8 physics_hub_analytic=23 physics_hub_degenerate=10 physics_step_refused=4 vrm_reader=10 vrm0_reader=8 vrm_node_matrix=6 vrm_occlusion=3 vrm_occlusion_reach=1 walled_field=3
 )
-)
-
-if preflight_paths paths '["src/scene_image.rs", "src/host_read.rs", "src/sprite_render.rs", "src/vrm_render.rs", "tests/scene_image.rs", "scripts/scene_image_mutants.py", ".github/workflows/scene-image-mutants.yml"]'; then
-step "scene-image-mutants.yml / mutants: The images and what was compared"
-(
-  gh_step scene-image-mutants.yml.mutants
-(
-  set -o pipefail
-  cargo test --features gpu --test scene_image -- --include-ignored --nocapture 2>&1 | python3 scripts/min_passed.py --no-ignored scene_image=7
-)
-)
-else
-  echo 'PREFLIGHT-SKIP: scene-image-mutants.yml / mutants: The images and what was compared: the change touches none of its push paths' >&2
-fi
-
-if preflight_paths paths '["src/scene_image.rs", "src/host_read.rs", "src/sprite_render.rs", "src/vrm_render.rs", "tests/scene_image.rs", "scripts/scene_image_mutants.py", ".github/workflows/scene-image-mutants.yml"]'; then
-step "scene-image-mutants.yml / mutants: Mutants"
-(
-  gh_step scene-image-mutants.yml.mutants
-( python3 scripts/scene_image_mutants.py )
-)
-else
-  echo 'PREFLIGHT-SKIP: scene-image-mutants.yml / mutants: Mutants: the change touches none of its push paths' >&2
-fi
-
-step "ci.yml / physics: Walled-field mutants (physics)"
-(
-  gh_step ci.yml.physics
-( export CARGO_TERM_COLOR="always"; python3 scripts/walled_field_mutants.py )
 )
 
 step "ci.yml / gpu-oracle: GPU tests (--include-ignored)"
@@ -1050,6 +1070,19 @@ step "ci.yml / gpu-oracle: GPU tests (--include-ignored)"
   cargo test --features gpu --test vrm_render --test vrm_mtoon --test vrm_render_parts --test vrm_face_paint --test vrm_outline --test vrm_surface --test vrm_render_target --test vrm_render_persistent --test vrm_terms --test vrm_alpha_mask --test vrm_linear_light --test vrm_receive --test vrm_terms_teeth --test depth_sprite_scene --test depth_sprite_corners --test scene_image -- --include-ignored 2>&1 | python3 scripts/min_passed.py --no-ignored vrm_render=4 vrm_mtoon=5 vrm_render_parts=3 vrm_face_paint=5 vrm_outline=8 vrm_surface=13 vrm_render_target=4 vrm_render_persistent=4 vrm_terms=6 vrm_alpha_mask=3 vrm_linear_light=3 vrm_receive=3 vrm_terms_teeth=6 depth_sprite_scene=9 depth_sprite_corners=8 scene_image=7
 )
 )
+
+if preflight_paths paths '["src/scene_image.rs", "src/host_read.rs", "src/sprite_render.rs", "src/vrm_render.rs", "tests/scene_image.rs", "scripts/scene_image_mutants.py", ".github/workflows/scene-image-mutants.yml"]'; then
+step "scene-image-mutants.yml / mutants: The images and what was compared"
+(
+  gh_step scene-image-mutants.yml.mutants
+(
+  set -o pipefail
+  cargo test --features gpu --test scene_image -- --include-ignored --nocapture 2>&1 | python3 scripts/min_passed.py --no-ignored scene_image=7
+)
+)
+else
+  echo 'PREFLIGHT-SKIP: scene-image-mutants.yml / mutants: The images and what was compared: the change touches none of its push paths' >&2
+fi
 
 # CI runs that this run does not: named and counted in the receipt (run-preflight)
 not_run() { echo "PREFLIGHT-NOT-RUN: $*"; }
