@@ -100,7 +100,7 @@ Feature flags pick what you compile:
   CRUD with capacity-bounded history + `EditorClientMessage` /
   `EditorServerMessage` websocket / MCP protocol enums +
   `dispatch_client_message` pure-function dispatcher
-- **GPU compute helpers** — `GpuContext::dispatch_compute_once` +
+- **GPU compute helpers** — `GpuContext::dispatch_compute_once` (or `gpu::dispatch_compute_once` on a device made without a window) +
   `create_storage_buffer` (+ readback) for one-shot compute submit
   · headless demo verified on Apple M3 Metal
 - **Editor websocket server** — `editor_server` feature + axum

@@ -60,6 +60,7 @@ cargo run --bin mcp_server    # MCP server (stdio JSON-RPC)
 | Editor scene CRUD | `let mut e = Editor::new(); e.apply(&mut scene, EditorCommand::Translate { node, delta }); e.undo(&mut scene); e.redo(&mut scene);` |
 | Editor websocket dispatch | `let reply = dispatch_client_message(&mut editor, &mut scene, EditorClientMessage::Apply { command });` |
 | GPU compute one-shot | `ctx.dispatch_compute_once(&pipeline, &bind_group, (workgroups, 1, 1), Some((&output_buf, size)))` |
+| GPU compute one-shot without a window | `gpu::dispatch_compute_once(&device, &queue, &pipeline, &bind_group, (workgroups, 1, 1), Some((&output_buf, size)))` |
 | Cubemap GPU targets (`gpu` feat) | `let targets = CubemapCaptureTargets::new(&device, position, 256, 0.1, 100.0); /* render 6 times into targets.face_views[i] */` |
 | Mobile target detect | `if MobileTarget::current().is_mobile() { /* iOS or Android */ }` |
 | MCP remote control | `mcp::McpHandler::handle(&request, &mut ctx)` |
