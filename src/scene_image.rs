@@ -447,6 +447,45 @@ mod tests {
         assert!(ok.is_none(), "{ok:?}");
     }
 
+    /// A device destroyed between two calls reports its loss at the next call, before that call's
+    /// work runs. The work here makes no wgpu call, so only the poll at the start of `checked` can
+    /// run the lost callback
+    #[test]
+    #[ignore = "needs a working GPU adapter"]
+    fn a_device_destroyed_before_a_call_stops_the_call() {
+        let r = SceneImageRenderer::new(8, 8).expect("renderer");
+        r.device.destroy();
+        let mut runs = 0;
+        let got = checked(&r.device, &r.lost, || {
+            runs += 1;
+            Ok(())
+        });
+        assert!(
+            matches!(&got, Err(SceneImageError::Device(e)) if e.contains("Destroyed")),
+            "{got:?}"
+        );
+        assert_eq!(runs, 0);
+    }
+
+    /// A device destroyed during a call's work makes that call return the loss. The work makes no
+    /// wgpu call after `destroy`, so only the poll at the end of `checked` can run the lost callback
+    #[test]
+    #[ignore = "needs a working GPU adapter"]
+    fn a_device_destroyed_during_a_call_fails_the_call() {
+        let r = SceneImageRenderer::new(8, 8).expect("renderer");
+        let mut runs = 0;
+        let got = checked(&r.device, &r.lost, || {
+            runs += 1;
+            r.device.destroy();
+            Ok(())
+        });
+        assert!(
+            matches!(&got, Err(SceneImageError::Device(e)) if e.contains("Destroyed")),
+            "{got:?}"
+        );
+        assert_eq!(runs, 1);
+    }
+
     /// Once the loss is reported, the work of a call does not run and the call returns the loss
     #[test]
     #[ignore = "needs a working GPU adapter"]
