@@ -15,7 +15,7 @@
 //! loss, or runs out of memory in the wait, is not covered: wgpu 25 handles both inside its own
 //! submit and wait, where it can panic or, for a loss, block.
 
-use crate::gpu_wait::{before_host_read, read_buffer, wait_for_gpu};
+use crate::gpu_wait::{before_host_read, poll_due, read_buffer, wait_for_gpu};
 use crate::hd2d_postfx::Sprite3D;
 use crate::math::{Mat4, Vec3};
 use crate::sprite_render::{DepthSpriteError, DepthSpriteRenderer, SpriteAtlas};
@@ -176,13 +176,18 @@ fn loss(lost: &Mutex<Option<String>>) -> Option<String> {
     lost.lock().unwrap_or_else(PoisonError::into_inner).clone()
 }
 
-/// Runs `f` and returns its result, or the error the device reported meanwhile. `f` does not run
-/// on a device already reported lost
+/// Runs `f` and returns its result, or the error the device reported meanwhile. The callbacks
+/// that are due run first and last, so a device that was destroyed reports its loss; `f` does not
+/// run on a device already lost
 fn checked<T>(
     device: &wgpu::Device,
     lost: &Mutex<Option<String>>,
     f: impl FnOnce() -> Result<T, SceneImageError>,
 ) -> Result<T, SceneImageError> {
+    // a destroyed device says so only through the lost callback, which runs at a poll
+    if let Err(e) = poll_due(device) {
+        return Err(SceneImageError::Device(e));
+    }
     if let Some(e) = loss(lost) {
         return Err(SceneImageError::Device(e));
     }
@@ -192,6 +197,9 @@ fn checked<T>(
     let validation = pollster::block_on(validation.pop());
     let memory = pollster::block_on(memory.pop());
     let reported = validation.or(memory).map(|e| e.to_string());
+    if let Err(e) = poll_due(device) {
+        return Err(SceneImageError::Device(e));
+    }
     match loss(lost).or(reported) {
         Some(e) => Err(SceneImageError::Device(e)),
         None => out,
