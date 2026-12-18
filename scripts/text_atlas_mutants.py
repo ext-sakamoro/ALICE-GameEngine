@@ -25,7 +25,7 @@ M = [
     ("a space given a quad", "drawn: f.data.iter().any(|d| *d < 0.0),", "drawn: true,"),
     ("every glyph in the first cell", "let cell = ((i % columns) * CELL, (i / columns) * CELL);",
      "let cell = (0, 0);"),
-    ("the empty set built", "            return Err(AtlasError::Empty);\n", ""),
+    ("the empty set built", "        if set.is_empty() {\n            return Err(AtlasError::Empty);\n", "        if set.is_empty() {\n"),
     ("advance ignored", "pen = p.advance.mul_add(size, pen);", "pen += size;"),
     ("y not flipped", "y0: -p.bbox_max[1] * size,", "y0: p.bbox_min[1] * size,"),
     ("x from the box max", "x0: p.bbox_min[0].mul_add(size, pen),", "x0: p.bbox_max[0].mul_add(size, pen),"),
