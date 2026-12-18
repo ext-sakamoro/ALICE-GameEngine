@@ -195,7 +195,35 @@ fn bad_sizes_missing_glyphs_and_blank_lines_are_refused() {
             "{size}"
         );
     }
-    // the largest side still drawn: just under the cap
-    let one = atlas.line_image("は", 20.0, INK).expect("draws");
-    assert!(one.width <= MAX_LINE_SIDE && one.height <= MAX_LINE_SIDE);
+    // the cap itself, on a long line of small glyphs (wide but only a few pixels tall, so the
+    // image would be small without the cap): a line whose quads span 2 px under the cap is
+    // drawn, one that spans 2 px over it is refused
+    let span = |n: usize| {
+        let quads = atlas.layout(&"は".repeat(n), 10.0).expect("lays out");
+        let left = quads.iter().map(|q| q.x0).fold(f32::INFINITY, f32::min);
+        let right = quads.iter().map(|q| q.x1).fold(f32::NEG_INFINITY, f32::max);
+        right - left
+    };
+    let cap = MAX_LINE_SIDE as f32;
+    let under = (1..)
+        .take_while(|&n| span(n) <= cap - 2.0)
+        .last()
+        .expect("one glyph fits");
+    let over = (under..)
+        .find(|&n| span(n) >= cap + 2.0)
+        .expect("a longer line is over");
+    let drawn = atlas
+        .line_image(&"は".repeat(under), 10.0, INK)
+        .expect("under the cap is drawn");
+    assert!(
+        drawn.width <= MAX_LINE_SIDE && drawn.width + 4 >= MAX_LINE_SIDE,
+        "{}",
+        drawn.width
+    );
+    assert_eq!(
+        atlas.line_image(&"は".repeat(over), 10.0, INK),
+        Err(AtlasError::TooLarge),
+        "{over} glyphs span {}",
+        span(over)
+    );
 }
