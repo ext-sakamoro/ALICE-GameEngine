@@ -18,9 +18,16 @@ permissions:
   contents: read
 
 jobs:
+  # 16 mutants, each a rebuild and a run on lavapipe (about 3.4 min): one job of all of them ran 54 min of
+  # its 60, so they run as 4 shards of 4, and the count job takes the run only with every mutant red in
+  # exactly one whole shard
   mutants:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
@@ -28,11 +35,34 @@ jobs:
       - name: Install Mesa Vulkan (lavapipe)
         run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
       - name: The images and what was compared
+        if: matrix.shard == 0
         run: |
           set -o pipefail
           cargo test --features gpu --test scene_image -- --include-ignored --nocapture 2>&1 | python3 scripts/min_passed.py --no-ignored scene_image=7
-      # the base run's count comes from the test files' #[test] lines; a test added and not run is refused
-      - name: The base-run check
+      - name: Mutants (shard ${{ matrix.shard }} of 4)
+        run: python3 scripts/scene_image_mutants.py --shard ${{ matrix.shard }}/4 --out mutants-shard-${{ matrix.shard }}.txt
+      - name: The shard's verdicts
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: mutants-shard-${{ matrix.shard }}
+          path: mutants-shard-${{ matrix.shard }}.txt
+          if-no-files-found: ignore
+
+  count:
+    needs: mutants
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      # the base run's count comes from the test files' #[test] lines; a test added and not run is refused;
+      # and the shards split the list once each, a missing, cut-off or doubled shard is refused
+      - name: The base-run and shard checks
         run: python3 scripts/test_scene_image_mutants.py
-      - name: Mutants
-        run: python3 scripts/scene_image_mutants.py
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: mutants-shard-*
+          path: shards
+      - name: Every mutant red in one whole shard
+        run: python3 scripts/scene_image_mutants.py --count shards --shards 4

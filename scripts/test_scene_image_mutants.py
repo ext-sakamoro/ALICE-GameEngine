@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests of the base-run check of scripts/scene_image_mutants.py: the number of tests the base
-must run comes from the test files, so a test added to a file and not run is caught."""
+must run comes from the test files, so a test added to a file and not run is caught; and of the
+shards and their count: every mutant in one shard, and a missing, cut-off or doubled shard refused."""
 
 import importlib.util
 import sys
@@ -39,7 +40,50 @@ if m.base_ok(0, 0, 0):
 if m.expected_tests(["// #[test]\nfn x() {}\n"]) != 0:
     fails.append("a comment was counted")
 
-print(f"test_scene_image_mutants: {counted} tests counted in {len(texts)} files, 6 cases")
+# the shards: every mutant in exactly one shard of each N, and 4 shards of 4
+names = [name for name, _, _ in m.MUTANTS]
+for n in range(1, 6):
+    got = [x for i in range(n) for x in m.shard(names, i, n)]
+    if sorted(got) != sorted(names) or len(got) != len(set(got)):
+        fails.append(f"{n} shards do not split the list once each")
+if len(names) != 16 or [len(m.shard(names, i, 4)) for i in range(4)] != [4, 4, 4, 4]:
+    fails.append(f"4 shards of {len(names)} mutants are not 4 each")
+for i, n in ((4, 4), (-1, 4)):
+    try:
+        m.shard(names, i, n)
+        fails.append(f"shard {i} of {n} was taken")
+    except ValueError:
+        pass
+
+
+def files_of(parts, verdict=lambda name: "RED", end=True):
+    """shard files for `parts` (a list per shard of the names it ran)"""
+    return {i: "\n".join([f"SHARD {i}/{len(parts)}"] + [f"MUTANT {verdict(x)} {x}" for x in part]
+                         + (["END"] if end else [])) + "\n" for i, part in enumerate(parts)}
+
+
+whole = [m.shard(names, i, 4) for i in range(4)]
+if m.count(names, files_of(whole), 4):
+    fails.append(f"a whole red run was refused: {m.count(names, files_of(whole), 4)}")
+# the mutant of the list: a shard function that drops the last mutant; the count must go red
+dropped = [part[:-1] if i == 3 else part for i, part in enumerate(whole)]
+if not any(names[-1] in b for b in m.count(names, files_of(dropped), 4)):
+    fails.append("a mutant dropped from the shards was not caught")
+cases = {
+    "a missing shard file": ({i: t for i, t in files_of(whole).items() if i != 2}, "no file"),
+    "a shard cut off before END": ({**files_of(whole), 1: files_of(whole, end=False)[1]}, "no END"),
+    "a mutant in two shards": (files_of([whole[0] + whole[1][:1]] + whole[1:]), "in 2 shards"),
+    "a survived mutant": (files_of(whole, verdict=lambda x: "SURVIVED" if x == names[5] else "RED"), "SURVIVED"),
+    "an error verdict": (files_of(whole, verdict=lambda x: "ERROR" if x == names[0] else "RED"), "ERROR"),
+    "a name not in the list": (files_of(whole[:3] + [whole[3] + ["made up"]]), "not a mutant"),
+    "0 compared": ({i: f"SHARD {i}/4\nEND\n" for i in range(4)}, "0 mutants compared"),
+}
+for what, (files, word) in cases.items():
+    if not any(word in b for b in m.count(names, files, 4)):
+        fails.append(f"{what} was not refused")
+
+print(f"test_scene_image_mutants: {counted} tests counted in {len(texts)} files, {len(names)} mutants, "
+      f"{6 + 5 + 3 + len(cases)} cases")
 for f in fails:
     print("FAIL", f)
 sys.exit(1 if fails else 0)

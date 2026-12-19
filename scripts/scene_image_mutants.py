@@ -2,10 +2,18 @@
 """Mutants of src/scene_image.rs; each must turn a test of tests/scene_image.rs or the device
 error tests in the module red. Needs a GPU adapter (the tests are #[ignore]d without one). Run from
 the repository root:
-    python3 scripts/scene_image_mutants.py
+    python3 scripts/scene_image_mutants.py                    every mutant
+    python3 scripts/scene_image_mutants.py --shard I/N --out F the mutants of shard I of N, verdicts to F
+    python3 scripts/scene_image_mutants.py --count DIR --shards N
+                                                              every shard file in DIR, one verdict per mutant
 The base run must pass every test of the two files, counted from their `#[test]` lines (more than
 0). A mutant that does not compile, or whose run is not that many tests, is an error and not a
-catch. The file is restored after each."""
+catch. The file is restored after each.
+A shard holds the mutants whose place in MUTANTS is I modulo N, so the shards of one N split the list
+with each mutant in exactly one. A shard file starts with `SHARD I/N`, has one `MUTANT <verdict> <name>`
+line per mutant and ends with `END`; the count refuses a missing shard, a file without `END` (a job cut
+off by its timeout), a mutant in no shard or in two, any verdict but RED, and a count of 0."""
+import argparse
 import pathlib
 import re
 import subprocess
@@ -63,31 +71,104 @@ def run() -> tuple[int, int, list[str], str]:
     return code, ran, sorted(set(failed)), out
 
 
+def shard(names: list[str], i: int, n: int) -> list[str]:
+    """The names of shard `i` of `n`: the ones whose place in `names` is `i` modulo `n`."""
+    if not 0 <= i < n:
+        raise ValueError(f"shard {i} of {n}")
+    return [name for k, name in enumerate(names) if k % n == i]
+
+
+def count(names: list[str], files: dict[int, str], n: int) -> list[str]:
+    """What is wrong with the shard files `files` (shard index to text) of `n` shards over `names`:
+    empty when every mutant is RED in exactly one shard, each shard file is whole, and more than 0 were
+    compared."""
+    bad, seen = [], {}
+    for i in range(n):
+        text = files.get(i)
+        if text is None:
+            bad.append(f"shard {i}/{n}: no file")
+            continue
+        lines = text.splitlines()
+        if not lines or lines[0] != f"SHARD {i}/{n}":
+            bad.append(f"shard {i}/{n}: no SHARD {i}/{n} line")
+        if not lines or lines[-1] != "END":
+            bad.append(f"shard {i}/{n}: no END line (cut off)")
+        for line in lines:
+            m = re.match(r"MUTANT (\S+) (.+)$", line)
+            if m:
+                seen.setdefault(m.group(2), []).append((i, m.group(1)))
+    if not seen:
+        bad.append("0 mutants compared")
+    for name in names:
+        got = seen.get(name, [])
+        if len(got) != 1:
+            bad.append(f"{name}: in {len(got)} shards")
+        elif got[0][1] != "RED":
+            bad.append(f"{name}: {got[0][1]}")
+    bad += [f"{name}: not a mutant of the list" for name in seen if name not in names]
+    return bad
+
+
 def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--shard", help="I/N: the mutants of shard I of N")
+    ap.add_argument("--out", help="the shard file to write")
+    ap.add_argument("--count", help="the directory of the shard files")
+    ap.add_argument("--shards", type=int, help="N, with --count")
+    a = ap.parse_args()
+    names = [name for name, _, _ in MUTANTS]
+    if a.count:
+        files = {}
+        for f in pathlib.Path(a.count).rglob("mutants-shard-*.txt"):
+            first = f.read_text(encoding="utf-8").splitlines()[:1]
+            m = re.match(r"SHARD (\d+)/(\d+)$", first[0]) if first else None
+            if m and int(m.group(2)) == a.shards:
+                files[int(m.group(1))] = f.read_text(encoding="utf-8")
+        bad = count(names, files, a.shards)
+        for b in bad:
+            print("COUNT", b)
+        print(f"scene_image mutants: {len(files)} of {a.shards} shard files, {len(names)} mutants, {len(bad)} problems")
+        return 1 if bad else 0
+    picked = names
+    if a.shard:
+        i, n = (int(x) for x in a.shard.split("/"))
+        picked = shard(names, i, n)
+    # the shard file is written as the run goes, so a job cut off by its timeout leaves it without END
+    log = pathlib.Path(a.out) if a.out else None
+    if log:
+        log.write_text(f"SHARD {a.shard}\n", encoding="utf-8")
     source = TARGET.read_text(encoding="utf-8")
     for name, old, _ in MUTANTS:
         if source.count(old) != 1:
             sys.exit(f"anchor found {source.count(old)} times: {name}")
     tests = expected_tests([f.read_text(encoding="utf-8") for f in TEST_FILES])
-    code, ran, failed, out = run()
+    code, ran, failed, text = run()
     print(f"BASE rc={code} ran={ran} counted={tests} failed={failed}", flush=True)
     if not base_ok(code, ran, tests):
-        print(out[-4000:])
+        print(text[-4000:])
         return 1
     red = 0
     for name, old, new in MUTANTS:
+        if name not in picked:
+            continue
         TARGET.write_text(source.replace(old, new), encoding="utf-8")
         try:
-            code, ran, failed, out = run()
+            code, ran, failed, text = run()
         finally:
             TARGET.write_text(source, encoding="utf-8")
         verdict = "ERROR" if ran != tests else ("RED" if failed else "SURVIVED")
         red += verdict == "RED"
         print(f"MUTANT {verdict:8} ran={ran} {name}: {failed}", flush=True)
+        if log:
+            with log.open("a", encoding="utf-8") as f:
+                f.write(f"MUTANT {verdict} {name}\n")
         if verdict == "ERROR":
-            print(out[-2000:])
-    print(f"scene_image mutants: {red} of {len(MUTANTS)} red")
-    return 0 if red == len(MUTANTS) else 1
+            print(text[-2000:])
+    print(f"scene_image mutants: {red} of {len(picked)} red" + (f" (shard {a.shard})" if a.shard else ""))
+    if log:
+        with log.open("a", encoding="utf-8") as f:
+            f.write("END\n")
+    return 0 if red == len(picked) and picked else 1
 
 
 if __name__ == "__main__":
