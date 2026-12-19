@@ -58,8 +58,10 @@ for i, n in ((4, 4), (-1, 4)):
 
 def files_of(parts, verdict=lambda name: "RED", end=True):
     """shard files for `parts` (a list per shard of the names it ran)"""
-    return {i: "\n".join([f"SHARD {i}/{len(parts)}"] + [f"MUTANT {verdict(x)} {x}" for x in part]
-                         + (["END"] if end else [])) + "\n" for i, part in enumerate(parts)}
+    return [(f"mutants-shard-{i}.txt", "\n".join([f"SHARD {i}/{len(parts)}"]
+                                                 + [f"MUTANT {verdict(x)} {x}" for x in part]
+                                                 + (["END"] if end else [])) + "\n")
+            for i, part in enumerate(parts)]
 
 
 whole = [m.shard(names, i, 4) for i in range(4)]
@@ -70,13 +72,22 @@ dropped = [part[:-1] if i == 3 else part for i, part in enumerate(whole)]
 if not any(names[-1] in b for b in m.count(names, files_of(dropped), 4)):
     fails.append("a mutant dropped from the shards was not caught")
 cases = {
-    "a missing shard file": ({i: t for i, t in files_of(whole).items() if i != 2}, "no file"),
-    "a shard cut off before END": ({**files_of(whole), 1: files_of(whole, end=False)[1]}, "no END"),
+    "a missing shard file": ([f for k, f in enumerate(files_of(whole)) if k != 2], "no file"),
+    "a shard cut off before END": ([f if k != 1 else files_of(whole, end=False)[1]
+                                    for k, f in enumerate(files_of(whole))], "no END"),
+    # a second file for one index, either order: the other file's verdict must not replace or hide it
+    "a second file for a shard, read last": (
+        files_of(whole) + [("copy.txt", files_of(whole, verdict=lambda x: "SURVIVED")[1][1])], "2 files"),
+    "a second file for a shard, read first": (
+        [("copy.txt", files_of(whole, verdict=lambda x: "SURVIVED")[1][1])] + files_of(whole), "2 files"),
+    "a file whose first line is not SHARD": (files_of(whole) + [("odd.txt", "MUTANT RED x\nEND\n")], "is not SHARD"),
+    "a file of another N": (files_of(whole) + [("n5.txt", "SHARD 0/5\nEND\n")], "is not SHARD"),
+    "a shard index past N": (files_of(whole) + [("i4.txt", "SHARD 4/4\nEND\n")], "is not SHARD"),
     "a mutant in two shards": (files_of([whole[0] + whole[1][:1]] + whole[1:]), "in 2 shards"),
     "a survived mutant": (files_of(whole, verdict=lambda x: "SURVIVED" if x == names[5] else "RED"), "SURVIVED"),
     "an error verdict": (files_of(whole, verdict=lambda x: "ERROR" if x == names[0] else "RED"), "ERROR"),
     "a name not in the list": (files_of(whole[:3] + [whole[3] + ["made up"]]), "not a mutant"),
-    "0 compared": ({i: f"SHARD {i}/4\nEND\n" for i in range(4)}, "0 mutants compared"),
+    "0 compared": ([(f"s{i}", f"SHARD {i}/4\nEND\n") for i in range(4)], "0 mutants compared"),
 }
 for what, (files, word) in cases.items():
     if not any(word in b for b in m.count(names, files, 4)):

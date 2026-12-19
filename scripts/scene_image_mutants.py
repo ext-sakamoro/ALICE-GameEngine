@@ -78,20 +78,26 @@ def shard(names: list[str], i: int, n: int) -> list[str]:
     return [name for k, name in enumerate(names) if k % n == i]
 
 
-def count(names: list[str], files: dict[int, str], n: int) -> list[str]:
-    """What is wrong with the shard files `files` (shard index to text) of `n` shards over `names`:
-    empty when every mutant is RED in exactly one shard, each shard file is whole, and more than 0 were
-    compared."""
-    bad, seen = [], {}
+def count(names: list[str], found: list[tuple[str, str]], n: int) -> list[str]:
+    """What is wrong with the shard files `found` ((path, text) of every matched file) of `n` shards
+    over `names`: empty when each file starts with `SHARD i/n` of this `n`, each index has exactly one
+    file, every mutant is RED in exactly one shard, each file is whole, and more than 0 were compared."""
+    bad, seen, files = [], {}, {}
+    for path, text in found:
+        first = text.splitlines()[:1]
+        m = re.match(r"SHARD (\d+)/(\d+)$", first[0]) if first else None
+        if not m or int(m.group(2)) != n or int(m.group(1)) >= n:
+            bad.append(f"{path}: first line {first[0] if first else '(empty)'!r} is not SHARD i/{n}")
+        elif int(m.group(1)) in files:
+            bad.append(f"shard {m.group(1)}/{n}: 2 files: {files[int(m.group(1))][0]}, {path}")
+        else:
+            files[int(m.group(1))] = (path, text)
     for i in range(n):
-        text = files.get(i)
-        if text is None:
+        if i not in files:
             bad.append(f"shard {i}/{n}: no file")
             continue
-        lines = text.splitlines()
-        if not lines or lines[0] != f"SHARD {i}/{n}":
-            bad.append(f"shard {i}/{n}: no SHARD {i}/{n} line")
-        if not lines or lines[-1] != "END":
+        lines = files[i][1].splitlines()
+        if lines[-1] != "END":
             bad.append(f"shard {i}/{n}: no END line (cut off)")
         for line in lines:
             m = re.match(r"MUTANT (\S+) (.+)$", line)
@@ -118,12 +124,8 @@ def main() -> int:
     a = ap.parse_args()
     names = [name for name, _, _ in MUTANTS]
     if a.count:
-        files = {}
-        for f in pathlib.Path(a.count).rglob("mutants-shard-*.txt"):
-            first = f.read_text(encoding="utf-8").splitlines()[:1]
-            m = re.match(r"SHARD (\d+)/(\d+)$", first[0]) if first else None
-            if m and int(m.group(2)) == a.shards:
-                files[int(m.group(1))] = f.read_text(encoding="utf-8")
+        files = [(str(f), f.read_text(encoding="utf-8"))
+                 for f in sorted(pathlib.Path(a.count).rglob("mutants-shard-*.txt"))]
         bad = count(names, files, a.shards)
         for b in bad:
             print("COUNT", b)
