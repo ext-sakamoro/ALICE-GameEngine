@@ -48,7 +48,7 @@
 //! | Audio | [`audio`] |
 //! | Animation | [`animation`] |
 //! | Input | [`input`], [`window`], [`camera_controller`] |
-//! | UI | [`ui`] |
+//! | UI | [`ui`], [`ui_canvas`] |
 //! | Gameplay | [`ability`], [`scripting`], [`navmesh`], [`particle`] |
 //! | 2D | [`scene2d`] |
 //! | Asset | [`asset`], [`import`] |
@@ -189,6 +189,9 @@ pub mod audio;
 
 #[cfg(feature = "ui")]
 pub mod ui;
+
+#[cfg(feature = "ui")]
+pub mod ui_canvas;
 
 #[cfg(feature = "particles")]
 pub mod particle;
