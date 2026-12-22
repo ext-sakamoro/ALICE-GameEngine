@@ -72,6 +72,15 @@ jobs:
         run: python3 scripts/text_atlas_mutants.py
       - name: UI rectangle mutants
         run: python3 scripts/ui_rect_mutants.py
+      - name: Test (ui canvas)
+        run: |
+          cargo test --features ui,font --test ui_canvas 2>&1 | python3 scripts/min_passed.py ui_canvas=9
+          # the doc example's count is held by the mutants step below (its base run must pass 10)
+          cargo test --features ui,font --doc ui_canvas
+      - name: Clippy (ui and font features)
+        run: cargo clippy --features ui,font --all-targets -- -W clippy::all
+      - name: UI-canvas mutants
+        run: python3 scripts/ui_canvas_mutants.py
       - name: Doc check (RUSTDOCFLAGS=-Dwarnings)
         run: cargo doc --no-deps --features full
         env:

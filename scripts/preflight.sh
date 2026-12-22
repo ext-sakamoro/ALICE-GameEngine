@@ -948,6 +948,19 @@ step "ci.yml / test: UI rectangle mutants"
 ( export CARGO_TERM_COLOR="always"; python3 scripts/ui_rect_mutants.py )
 )
 
+step "ci.yml / test: Clippy (ui and font features)"
+(
+  gh_step ci.yml.test
+relint
+( export CARGO_TERM_COLOR="always"; cargo clippy --features ui,font --all-targets -- -W clippy::all )
+)
+
+step "ci.yml / test: UI-canvas mutants"
+(
+  gh_step ci.yml.test
+( export CARGO_TERM_COLOR="always"; python3 scripts/ui_canvas_mutants.py )
+)
+
 step "ci.yml / test: Doc check (RUSTDOCFLAGS=-Dwarnings)"
 (
   gh_step ci.yml.test
@@ -1121,6 +1134,17 @@ step "ci.yml / test: Test (font feature)"
   cargo test --features font --test text_line_image 2>&1 | python3 scripts/min_passed.py text_line_image=3
   # the doc example's count is held by the mutants step below (its base run must pass 11)
   cargo test --features font --doc text_atlas
+)
+)
+
+step "ci.yml / test: Test (ui canvas)"
+(
+  gh_step ci.yml.test
+(
+  export CARGO_TERM_COLOR="always"
+  cargo test --features ui,font --test ui_canvas 2>&1 | python3 scripts/min_passed.py ui_canvas=9
+  # the doc example's count is held by the mutants step below (its base run must pass 10)
+  cargo test --features ui,font --doc ui_canvas
 )
 )
 
