@@ -66,10 +66,14 @@ impl Rect {
         }
     }
 
+    /// Whether the point lies in the rectangle: the left and top edges belong to it, the right and
+    /// bottom edges do not. A rectangle at whole pixels contains exactly the pixels it covers, and
+    /// a point on the edge two rectangles share is in one of them, not in both. A side of 0
+    /// contains nothing.
     #[inline]
     #[must_use]
     pub fn contains(&self, px: f32, py: f32) -> bool {
-        px >= self.x && px <= self.x + self.width && py >= self.y && py <= self.y + self.height
+        px >= self.x && px < self.x + self.width && py >= self.y && py < self.y + self.height
     }
 
     #[inline]
@@ -606,6 +610,58 @@ mod tests {
     fn widget_id_display() {
         assert_eq!(format!("{}", WidgetId(5)), "Widget(5)");
         assert_eq!(format!("{}", WidgetId::NONE), "Widget(NONE)");
+    }
+
+    #[test]
+    fn rect_edges_left_and_top_in_right_and_bottom_out() {
+        let r = Rect::new(10.0, 20.0, 30.0, 40.0);
+        // each edge at its middle, then the four corners
+        assert!(r.contains(10.0, 40.0), "left");
+        assert!(r.contains(25.0, 20.0), "top");
+        assert!(!r.contains(40.0, 40.0), "right");
+        assert!(!r.contains(25.0, 60.0), "bottom");
+        assert!(r.contains(10.0, 20.0));
+        assert!(!r.contains(40.0, 20.0));
+        assert!(!r.contains(10.0, 60.0));
+        assert!(!r.contains(40.0, 60.0));
+        // the last pixel of each side is in, the pixel before the first is out
+        assert!(r.contains(39.0, 59.0));
+        assert!(!r.contains(9.0, 40.0));
+        assert!(!r.contains(25.0, 19.0));
+        // as many whole pixels as the area
+        let hits = (0..80)
+            .flat_map(|y| (0..60).map(move |x| (x as f32, y as f32)))
+            .filter(|&(x, y)| r.contains(x, y))
+            .count();
+        assert_eq!(hits, 30 * 40);
+        assert!(!Rect::new(5.0, 5.0, 0.0, 9.0).contains(5.0, 6.0));
+        assert!(!Rect::new(5.0, 5.0, 9.0, 0.0).contains(6.0, 5.0));
+    }
+
+    #[test]
+    fn rect_a_shared_edge_is_in_one_of_the_two() {
+        let left = Rect::new(0.0, 0.0, 10.0, 10.0);
+        let right = Rect::new(10.0, 0.0, 10.0, 10.0);
+        let below = Rect::new(0.0, 10.0, 10.0, 10.0);
+        assert_eq!(
+            (left.contains(10.0, 5.0), right.contains(10.0, 5.0)),
+            (false, true)
+        );
+        assert_eq!(
+            (left.contains(5.0, 10.0), below.contains(5.0, 10.0)),
+            (false, true)
+        );
+        let mut ui = UiContext::new();
+        for r in [left, right, below] {
+            let mut w = Widget::new(WidgetKind::Panel);
+            w.rect = r;
+            ui.add(w);
+        }
+        let hit = |x, y| ui.hit_test(x, y).and_then(|id| ui.get(id)).map(|w| w.rect);
+        assert_eq!(hit(9.0, 5.0), Some(left));
+        assert_eq!(hit(10.0, 5.0), Some(right));
+        assert_eq!(hit(5.0, 10.0), Some(below));
+        assert_eq!(hit(20.0, 5.0), None);
     }
 
     #[test]

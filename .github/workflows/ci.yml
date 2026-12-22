@@ -70,6 +70,8 @@ jobs:
         run: cargo clippy --features font --all-targets -- -W clippy::all
       - name: Text-atlas mutants
         run: python3 scripts/text_atlas_mutants.py
+      - name: UI rectangle mutants
+        run: python3 scripts/ui_rect_mutants.py
       - name: Doc check (RUSTDOCFLAGS=-Dwarnings)
         run: cargo doc --no-deps --features full
         env:

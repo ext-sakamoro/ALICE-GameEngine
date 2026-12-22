@@ -6,7 +6,7 @@
 # Run `--quick` before every push.
 #
 # usage: scripts/preflight.sh [--quick]   (--quick skips the test / bench suites)
-# generator rev b0f3c766bca66cb7b2ed327bc248b8a17c4ad809
+# generator rev 51078265799b137d5c5c977994d55048a454c0a9
 set -euo pipefail
 [ -z "${ALICE_PREFLIGHT_RUNNING:-}" ] || { echo "preflight: already running in this process tree (pid ${ALICE_PREFLIGHT_RUNNING}): a step runs this file again" >&2; exit 1; }
 export ALICE_PREFLIGHT_RUNNING=$$
@@ -96,7 +96,7 @@ heavy_slot_live() {
       k=${f##*/info.}
       case "$k" in '' | *[!0-9]*) continue ;; esac
       printf '%s\n' "$titled" | awk -v k="$k" '$1 == k { found = 1 } END { exit !found }' && continue
-      h=$(sed -n 1p "$f" 2>/dev/null)
+      h=$(sed -n 1p "$f" 2>/dev/null) || continue   # gone: the take ended after the glob listed it
       case "$h" in '' | *[!0-9]*) continue ;; esac
       kill -0 "$h" 2>/dev/null || continue
       perl -MFcntl=:flock -e 'open(my $f, ">>", $ARGV[0]) or exit 1; exit(flock($f, LOCK_EX | LOCK_NB) ? 1 : 0)' \
@@ -835,7 +835,10 @@ need() { command -v "$1" >/dev/null 2>&1 || { echo "missing tool: $1 ($2)" >&2; 
 #   - lock-audit.yml:lock-audit: uses actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 (an action this file cannot run)
 #   - public-text.yml:public-text: uses actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 (an action this file cannot run)
 #   - public-text.yml:public-text:Public text (tree at HEAD, then the pushed commits) (reads BEFORE, PR_BASE, a value only the runner has)
-#   - scene-image-mutants.yml:mutants:Install Mesa Vulkan (lavapipe) (no cargo / grep)
+#   - scene-image-mutants.yml:mutants:Install Mesa Vulkan (lavapipe) [shard=0] (no cargo / grep)
+#   - scene-image-mutants.yml:mutants:Install Mesa Vulkan (lavapipe) [shard=1] (no cargo / grep)
+#   - scene-image-mutants.yml:mutants:Install Mesa Vulkan (lavapipe) [shard=2] (no cargo / grep)
+#   - scene-image-mutants.yml:mutants:Install Mesa Vulkan (lavapipe) [shard=3] (no cargo / grep)
 
 need actionlint "brew install actionlint"
 command -v python >/dev/null 2>&1 || python() { python3 "$@"; }
@@ -939,6 +942,12 @@ step "ci.yml / test: Text-atlas mutants"
 ( export CARGO_TERM_COLOR="always"; python3 scripts/text_atlas_mutants.py )
 )
 
+step "ci.yml / test: UI rectangle mutants"
+(
+  gh_step ci.yml.test
+( export CARGO_TERM_COLOR="always"; python3 scripts/ui_rect_mutants.py )
+)
+
 step "ci.yml / test: Doc check (RUSTDOCFLAGS=-Dwarnings)"
 (
   gh_step ci.yml.test
@@ -1009,23 +1018,63 @@ step "public-text.yml / public-text: Tests of scripts/public_text.sh (no network
 )
 
 if preflight_paths paths '["src/scene_image.rs", "src/sprite_render.rs", "src/vrm_render.rs", "tests/scene_image.rs", "scripts/scene_image_mutants.py", "scripts/test_scene_image_mutants.py", ".github/workflows/scene-image-mutants.yml"]'; then
-step "scene-image-mutants.yml / mutants: The base-run check"
+step "scene-image-mutants.yml / mutants: Mutants (shard 0 of 4) [shard=0]"
 (
   gh_step scene-image-mutants.yml.mutants
-( python3 scripts/test_scene_image_mutants.py )
+( python3 scripts/scene_image_mutants.py --shard 0/4 --out mutants-shard-0.txt )
 )
 else
-  echo 'PREFLIGHT-SKIP: scene-image-mutants.yml / mutants: The base-run check: the change touches none of its push paths' >&2
+  echo 'PREFLIGHT-SKIP: scene-image-mutants.yml / mutants: Mutants (shard 0 of 4) [shard=0]: the change touches none of its push paths' >&2
 fi
 
 if preflight_paths paths '["src/scene_image.rs", "src/sprite_render.rs", "src/vrm_render.rs", "tests/scene_image.rs", "scripts/scene_image_mutants.py", "scripts/test_scene_image_mutants.py", ".github/workflows/scene-image-mutants.yml"]'; then
-step "scene-image-mutants.yml / mutants: Mutants"
+step "scene-image-mutants.yml / mutants: Mutants (shard 1 of 4) [shard=1]"
 (
   gh_step scene-image-mutants.yml.mutants
-( python3 scripts/scene_image_mutants.py )
+( python3 scripts/scene_image_mutants.py --shard 1/4 --out mutants-shard-1.txt )
 )
 else
-  echo 'PREFLIGHT-SKIP: scene-image-mutants.yml / mutants: Mutants: the change touches none of its push paths' >&2
+  echo 'PREFLIGHT-SKIP: scene-image-mutants.yml / mutants: Mutants (shard 1 of 4) [shard=1]: the change touches none of its push paths' >&2
+fi
+
+if preflight_paths paths '["src/scene_image.rs", "src/sprite_render.rs", "src/vrm_render.rs", "tests/scene_image.rs", "scripts/scene_image_mutants.py", "scripts/test_scene_image_mutants.py", ".github/workflows/scene-image-mutants.yml"]'; then
+step "scene-image-mutants.yml / mutants: Mutants (shard 2 of 4) [shard=2]"
+(
+  gh_step scene-image-mutants.yml.mutants
+( python3 scripts/scene_image_mutants.py --shard 2/4 --out mutants-shard-2.txt )
+)
+else
+  echo 'PREFLIGHT-SKIP: scene-image-mutants.yml / mutants: Mutants (shard 2 of 4) [shard=2]: the change touches none of its push paths' >&2
+fi
+
+if preflight_paths paths '["src/scene_image.rs", "src/sprite_render.rs", "src/vrm_render.rs", "tests/scene_image.rs", "scripts/scene_image_mutants.py", "scripts/test_scene_image_mutants.py", ".github/workflows/scene-image-mutants.yml"]'; then
+step "scene-image-mutants.yml / mutants: Mutants (shard 3 of 4) [shard=3]"
+(
+  gh_step scene-image-mutants.yml.mutants
+( python3 scripts/scene_image_mutants.py --shard 3/4 --out mutants-shard-3.txt )
+)
+else
+  echo 'PREFLIGHT-SKIP: scene-image-mutants.yml / mutants: Mutants (shard 3 of 4) [shard=3]: the change touches none of its push paths' >&2
+fi
+
+if preflight_paths paths '["src/scene_image.rs", "src/sprite_render.rs", "src/vrm_render.rs", "tests/scene_image.rs", "scripts/scene_image_mutants.py", "scripts/test_scene_image_mutants.py", ".github/workflows/scene-image-mutants.yml"]'; then
+step "scene-image-mutants.yml / count: The base-run and shard checks"
+(
+  gh_step scene-image-mutants.yml.count
+( python3 scripts/test_scene_image_mutants.py )
+)
+else
+  echo 'PREFLIGHT-SKIP: scene-image-mutants.yml / count: The base-run and shard checks: the change touches none of its push paths' >&2
+fi
+
+if preflight_paths paths '["src/scene_image.rs", "src/sprite_render.rs", "src/vrm_render.rs", "tests/scene_image.rs", "scripts/scene_image_mutants.py", "scripts/test_scene_image_mutants.py", ".github/workflows/scene-image-mutants.yml"]'; then
+step "scene-image-mutants.yml / count: Every mutant red in one whole shard"
+(
+  gh_step scene-image-mutants.yml.count
+( python3 scripts/scene_image_mutants.py --count shards --shards 4 )
+)
+else
+  echo 'PREFLIGHT-SKIP: scene-image-mutants.yml / count: Every mutant red in one whole shard: the change touches none of its push paths' >&2
 fi
 
 if [[ $quick -eq 1 ]]; then
@@ -1108,7 +1157,7 @@ step "ci.yml / gpu-oracle: GPU tests (--include-ignored)"
 )
 
 if preflight_paths paths '["src/scene_image.rs", "src/sprite_render.rs", "src/vrm_render.rs", "tests/scene_image.rs", "scripts/scene_image_mutants.py", "scripts/test_scene_image_mutants.py", ".github/workflows/scene-image-mutants.yml"]'; then
-step "scene-image-mutants.yml / mutants: The images and what was compared"
+step "scene-image-mutants.yml / mutants: The images and what was compared [shard=0]"
 (
   gh_step scene-image-mutants.yml.mutants
 (
@@ -1117,7 +1166,7 @@ step "scene-image-mutants.yml / mutants: The images and what was compared"
 )
 )
 else
-  echo 'PREFLIGHT-SKIP: scene-image-mutants.yml / mutants: The images and what was compared: the change touches none of its push paths' >&2
+  echo 'PREFLIGHT-SKIP: scene-image-mutants.yml / mutants: The images and what was compared [shard=0]: the change touches none of its push paths' >&2
 fi
 
 # CI runs that this run does not: named and counted in the receipt (run-preflight)
