@@ -881,6 +881,8 @@ impl winit::application::ApplicationHandler for WindowedApp {
         if self.copy.is_none() {
             self.init_gpu_resources();
         }
+        // showing the window draws nothing while this handler runs, so the first frame is asked for
+        opened.window.request_redraw();
         self.window = Some(opened.window);
     }
 
