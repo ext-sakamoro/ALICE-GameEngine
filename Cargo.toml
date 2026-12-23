@@ -52,7 +52,7 @@ serde = { version = "1.0", features = ["derive"] }
 # release that contains the APIs used here is published.
 alice-physics = { git = "https://github.com/ext-sakamoro/ALICE-Physics", branch = "main", version = ">=4, <8", default-features = false, features = ["std"], optional = true }
 # Glyph law source (optional, see the `font` feature)
-alice-font = { git = "https://github.com/ext-sakamoro/ALICE-Font", branch = "main", version = "0.12.1", default-features = false, features = ["std", "sfnt"], optional = true }
+alice-font = { git = "https://github.com/ext-sakamoro/ALICE-Font", rev = "8e315a3e0d36f91684d881481643959d77bffe9c", version = "0.12.1", default-features = false, features = ["std", "sfnt"], optional = true }
 # The arithmetic of ALICE-Font, the same on every machine (font_text)
 alice-det-math = { git = "https://github.com/ext-sakamoro/ALICE-DetMath", branch = "main", version = "0.6", default-features = false, features = ["std"], optional = true }
 serde_json = "1.0"
