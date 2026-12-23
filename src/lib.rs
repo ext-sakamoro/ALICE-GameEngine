@@ -74,6 +74,8 @@ pub mod cloth;
 pub mod collision;
 pub mod ddgi;
 pub mod decal;
+#[cfg(feature = "font")]
+mod det_math_pins;
 pub mod easy;
 pub mod ecs;
 pub mod editor;
