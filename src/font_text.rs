@@ -67,6 +67,9 @@ pub struct TextStyle {
     pub spacing: f64,
     /// For a font made of dots, the distance between two dots in em: puts the dots on pixels. For
     /// the size at which that distance is about one pixel.
+    ///
+    /// Where the dots lie is the circular mean of the outline's points as ALICE-Font gives them: a
+    /// contour ends on its first point again, so that point counts twice.
     pub dot_pitch: Option<f64>,
 }
 
