@@ -235,6 +235,52 @@ fn a_dot_away_from_the_middle_has_the_exact_coverage() {
     assert!(inked >= 1);
 }
 
+/// e: a triangle whose first point lies at 0 and the two others at 16 units within a pitch of 62,
+/// on both axes. The outline ends on its first point again, so 0 and 16 count twice each and the
+/// mean is halfway, 8. With the first point counted once it would be the angle of
+/// (1 + 2 cos t, 2 sin t), t = 16/62 of a turn: 11.328.
+#[test]
+fn the_first_point_of_a_contour_counts_twice_for_the_place_of_the_dots() {
+    let style = TextStyle {
+        dot_pitch: Some(0.062),
+        ..TextStyle::new(0, 16)
+    };
+    let (s, id) = sheet(DOTS, style, "e");
+    let mut c = canvas();
+    s.paint(&mut c, id, "e", 20.0, 40, WHITE).expect("painted");
+    let triangle = [[0.09, 0.11], [0.106, 0.188], [0.168, 0.126]];
+    // a dot's middle is half a pitch (31) from its edge; the one next to the middle of the em:
+    // across 90 + 8 + 31 + 6 * 62 = 501 units = 8.016 pixels, goes to 7.5 (-0.516);
+    // up 110 + 8 + 31 + 6 * 62 = 521 units = 8.336 pixels, goes to 8.5 (+0.164)
+    let (right, up) = (-0.516, 0.164);
+    // counted once: 504.328 units = 8.0692 pixels (-0.5692) and 524.328 = 8.3892 (+0.1108)
+    let (right_once, up_once) = (-0.5692, 0.1108);
+    let (mut inked, mut apart) = (0, 0.0_f64);
+    for row in 0..H {
+        for col in 0..W {
+            let want = value(&triangle, 16.0, 0.0, 20.0 + right, 40.0 - up, col, row);
+            let once = value(
+                &triangle,
+                16.0,
+                0.0,
+                20.0 + right_once,
+                40.0 - up_once,
+                col,
+                row,
+            );
+            let got = red(&c, col, row);
+            assert!(
+                (f64::from(got) - want).abs() <= 0.51,
+                "{col},{row}: {got} for {want}"
+            );
+            inked += u32::from(got > 0);
+            apart = apart.max((want - once).abs());
+        }
+    }
+    assert!(inked >= 1);
+    assert!(apart > 5.0, "the two means give the same picture: {apart}");
+}
+
 #[test]
 fn a_dot_line_starts_on_a_pixel_before_the_pen_moves() {
     let style = TextStyle {

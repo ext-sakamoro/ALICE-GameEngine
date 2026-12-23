@@ -4,7 +4,7 @@ test of tests/font_text.rs (or the module's doc example) red. The mutants are ma
 run from, and that checkout is removed at the end. Run from the repository root with the
 files committed:
     python3 scripts/font_text_mutants.py
-The base run must pass 12 tests (11 in tests/font_text.rs, 1 doc example); every mutant must make
+The base run must pass 13 tests (12 in tests/font_text.rs, 1 doc example); every mutant must make
 one of them fail."""
 import hashlib, os, pathlib, re, shutil, subprocess, sys, tempfile
 
@@ -27,6 +27,7 @@ M = [
     ("a dot line not started on a pixel", "style.dot_pitch.is_some() {\n            nearest(x)", "style.dot_pitch.is_some() {\n            x"),
     ("the dots not moved", "let (right, up) = style.dot_pitch.map_or(", "let (right, up) = None::<f64>.map_or("),
     ("the dots half a dot off", "(edge + 0.5) * pitch", "edge * pitch"),
+    ("a contour's repeated first point counted once", ".contours\n            .iter()\n            .flatten()\n", ".contours\n            .iter()\n            .flat_map(|c| &c[usize::from(c.len() > 1 && c.first() == c.last())..])\n"),
     ("the dots moved down, not up", "pitch, size, -0.25)", "pitch, size, -0.75)"),
     ("the dots moved right, not left", "pitch, size, -0.75)", "pitch, size, -0.25)"),
     ("the dot at the origin put on a pixel", "nearest((0.5 - middle) / pitch)", "nearest((0.0 - middle) / pitch)"),
@@ -41,7 +42,7 @@ M = [
     ("the coverage not scaling the alpha", "[ink[0], ink[1], ink[2], alpha]", "[ink[0], ink[1], ink[2], if v == 0 { 0 } else { ink[3] }]"),
     ("the ink's own alpha ignored", "nearest(u32::from(ink[3]) * u32::from(v), 255) as u8", "v"),
 ]
-BASE = 12
+BASE = 13
 
 
 def run(tree, env):
