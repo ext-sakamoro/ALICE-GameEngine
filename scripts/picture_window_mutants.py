@@ -46,6 +46,7 @@ M = [
     ("a button held after the focus went", PIC, "        for button in std::mem::take(&mut self.buttons) {", "        for button in Vec::<MouseButton>::new() {"),
     ("the wheel's own amount", PIC, "InputEvent::Scroll(lines.signum() as f32)", "InputEvent::Scroll(lines as f32)"),
     ("sideways a step", PIC, "if lines.is_finite() && lines != 0.0 {", "if lines.is_finite() {"),
+    ("the pixels kept across a step in lines", PIC, "if lines.is_finite() && lines != 0.0 {\n            self.wheel = 0.0;", "if lines.is_finite() && lines != 0.0 {"),
     ("each small movement a step", PIC, "let steps = (self.wheel / WHEEL_STEP).trunc();", "let steps = self.wheel.signum();"),
     ("the rest of the sum lost", PIC, "        self.wheel -= steps * WHEEL_STEP;", "        self.wheel = 0.0 * steps;"),
     ("the rest kept when the wheel turns back", PIC, "if self.wheel * pixels < 0.0 {", "if self.wheel * pixels < f64::NEG_INFINITY {"),

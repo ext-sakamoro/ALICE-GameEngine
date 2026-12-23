@@ -315,6 +315,12 @@ fn a_wheel_event_in_lines_is_one_step_and_sideways_is_none() {
     }
     let steps: Vec<f32> = frames(&mut q, &mut input).iter().map(|s| s.steps).collect();
     assert_eq!(steps, [1.0, 1.0, 1.0, -1.0, 0.0]);
+    // a step in lines drops the pixels summed before it
+    q.wheel_pixels(59.0);
+    q.wheel_lines(1.0);
+    q.wheel_pixels(1.0);
+    let steps: Vec<f32> = frames(&mut q, &mut input).iter().map(|s| s.steps).collect();
+    assert_eq!(steps, [1.0, 0.0]);
 }
 
 #[test]
