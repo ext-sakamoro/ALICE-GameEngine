@@ -22,6 +22,7 @@ cargo run --bin mcp_server    # MCP server (stdio JSON-RPC)
 | Goal | Use |
 |------|-----|
 | Open a window | `app::run_windowed(WindowConfig, EngineConfig, Box<dyn AppCallbacks>)` |
+| Show an RGBA picture you draw yourself | `AppCallbacks::picture_size` → `Some((w, h))`, `AppCallbacks::picture` → `Picture::New(&rgba)` / `Same`, then `app::run_windowed` |
 | No window (headless) | `easy::GameBuilder::new("name").build()` → `game.run_headless(frames)` |
 | Add 3D objects | `scene_graph::SceneGraph::add(Node::new("name", NodeKind::Mesh(...)))` |
 | Add SDF volume | `NodeKind::Sdf(SdfData { sdf_json: "...", ... })` |

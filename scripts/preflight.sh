@@ -833,6 +833,7 @@ need() { command -v "$1" >/dev/null 2>&1 || { echo "missing tool: $1 ($2)" >&2; 
 #   - ci.yml:gpu-oracle:Install Mesa Vulkan (lavapipe) (no cargo / grep)
 #   - ci.yml:mobile-build:Install mobile targets on pinned toolchain (no cargo / grep)
 #   - lock-audit.yml:lock-audit: uses actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 (an action this file cannot run)
+#   - picture-window-mutants.yml:mutants:Install Mesa Vulkan (lavapipe) (no cargo / grep)
 #   - public-text.yml:public-text: uses actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 (an action this file cannot run)
 #   - public-text.yml:public-text:Public text (tree at HEAD, then the pushed commits) (reads BEFORE, PR_BASE, a value only the runner has)
 #   - scene-image-mutants.yml:mutants:Install Mesa Vulkan (lavapipe) [shard=0] (no cargo / grep)
@@ -1036,6 +1037,16 @@ step "lock-audit.yml / lock-audit: Every tracked Cargo.lock of this repository"
 ( python3 scripts/lock_audit.py --repo . )
 )
 
+if preflight_paths paths '["src/picture_window.rs", "src/app.rs", "src/window.rs", "src/input.rs", "src/input_script.rs", "tests/picture_window.rs", "scripts/picture_window_mutants.py", ".github/workflows/picture-window-mutants.yml"]'; then
+step "picture-window-mutants.yml / mutants: Mutants of the picture window"
+(
+  gh_step picture-window-mutants.yml.mutants
+( python3 scripts/picture_window_mutants.py )
+)
+else
+  echo 'PREFLIGHT-SKIP: picture-window-mutants.yml / mutants: Mutants of the picture window: the change touches none of its push paths' >&2
+fi
+
 step "public-text.yml / public-text: Tests of scripts/public_text.sh (no network)"
 (
   gh_step public-text.yml.public-text
@@ -1199,7 +1210,9 @@ step "ci.yml / gpu-oracle: GPU tests (--include-ignored)"
   python3 scripts/gated_tests.py
   cargo test --features gpu --lib hd2d_postfx -- --include-ignored 2>&1 | python3 scripts/min_passed.py --no-ignored lib=15
   cargo test --features gpu --lib scene_image -- --include-ignored 2>&1 | python3 scripts/min_passed.py --no-ignored lib=7
-  cargo test --features gpu --test vrm_render --test vrm_mtoon --test vrm_render_parts --test vrm_face_paint --test vrm_outline --test vrm_surface --test vrm_render_target --test vrm_render_persistent --test vrm_terms --test vrm_alpha_mask --test vrm_linear_light --test vrm_receive --test vrm_terms_teeth --test depth_sprite_scene --test depth_sprite_corners --test scene_image --test dispatch_compute_once -- --include-ignored 2>&1 | python3 scripts/min_passed.py --no-ignored vrm_render=4 vrm_mtoon=5 vrm_render_parts=3 vrm_face_paint=5 vrm_outline=8 vrm_surface=13 vrm_render_target=4 vrm_render_persistent=4 vrm_terms=6 vrm_alpha_mask=3 vrm_linear_light=3 vrm_receive=3 vrm_terms_teeth=6 depth_sprite_scene=9 depth_sprite_corners=8 scene_image=7 dispatch_compute_once=3
+  cargo test --features gpu --test vrm_render --test vrm_mtoon --test vrm_render_parts --test vrm_face_paint --test vrm_outline --test vrm_surface --test vrm_render_target --test vrm_render_persistent --test vrm_terms --test vrm_alpha_mask --test vrm_linear_light --test vrm_receive --test vrm_terms_teeth --test depth_sprite_scene --test depth_sprite_corners --test scene_image --test dispatch_compute_once --test picture_window -- --include-ignored 2>&1 | python3 scripts/min_passed.py --no-ignored vrm_render=4 vrm_mtoon=5 vrm_render_parts=3 vrm_face_paint=5 vrm_outline=8 vrm_surface=13 vrm_render_target=4 vrm_render_persistent=4 vrm_terms=6 vrm_alpha_mask=3 vrm_linear_light=3 vrm_receive=3 vrm_terms_teeth=6 depth_sprite_scene=9 depth_sprite_corners=8 scene_image=7 dispatch_compute_once=3 picture_window=19
+  # the window's program, input and failures, without a window
+  cargo test --features window,physics --lib -- app::run_tests:: window::tests::map_key 2>&1 | python3 scripts/min_passed.py --no-ignored lib=16
 )
 )
 

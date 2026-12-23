@@ -1,0 +1,32 @@
+name: picture window mutants
+
+# a rebuild of the crate per mutant, so only when a file the window's picture goes through changes
+on:
+  push:
+    branches: ["ci/**"]
+    paths:
+      - src/picture_window.rs
+      - src/app.rs
+      - src/window.rs
+      - src/input.rs
+      - src/input_script.rs
+      - tests/picture_window.rs
+      - scripts/picture_window_mutants.py
+      - .github/workflows/picture-window-mutants.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mutants:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      # lavapipe (Mesa's software Vulkan) is the adapter wgpu picks on a runner without a GPU
+      - name: Install Mesa Vulkan (lavapipe)
+        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
+      - name: Mutants of the picture window
+        run: python3 scripts/picture_window_mutants.py

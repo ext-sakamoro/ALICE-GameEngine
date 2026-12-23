@@ -68,6 +68,16 @@ pub fn map_key(key_name: &str) -> Option<Key> {
         "KeyX" | "X" => Some(Key::X),
         "KeyY" | "Y" => Some(Key::Y),
         "KeyZ" | "Z" => Some(Key::Z),
+        "Digit0" | "Numpad0" => Some(Key::Num0),
+        "Digit1" | "Numpad1" => Some(Key::Num1),
+        "Digit2" | "Numpad2" => Some(Key::Num2),
+        "Digit3" | "Numpad3" => Some(Key::Num3),
+        "Digit4" | "Numpad4" => Some(Key::Num4),
+        "Digit5" | "Numpad5" => Some(Key::Num5),
+        "Digit6" | "Numpad6" => Some(Key::Num6),
+        "Digit7" | "Numpad7" => Some(Key::Num7),
+        "Digit8" | "Numpad8" => Some(Key::Num8),
+        "Digit9" | "Numpad9" => Some(Key::Num9),
         "Space" => Some(Key::Space),
         "Enter" | "Return" => Some(Key::Enter),
         "Escape" => Some(Key::Escape),
@@ -187,6 +197,27 @@ mod tests {
         assert_eq!(map_key("ArrowUp"), Some(Key::Up));
         assert_eq!(map_key("ArrowDown"), Some(Key::Down));
         assert_eq!(map_key("ArrowLeft"), Some(Key::Left));
+    }
+
+    #[test]
+    fn map_key_digits_of_both_rows() {
+        let keys = [
+            Key::Num0,
+            Key::Num1,
+            Key::Num2,
+            Key::Num3,
+            Key::Num4,
+            Key::Num5,
+            Key::Num6,
+            Key::Num7,
+            Key::Num8,
+            Key::Num9,
+        ];
+        for (i, key) in keys.into_iter().enumerate() {
+            assert_eq!(map_key(&format!("Digit{i}")), Some(key));
+            assert_eq!(map_key(&format!("Numpad{i}")), Some(key));
+        }
+        assert_eq!(map_key("NumpadEnter"), None);
     }
 
     #[test]

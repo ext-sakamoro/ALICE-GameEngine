@@ -42,7 +42,7 @@ impl fmt::Display for FrameCounts {
 /// The seven answers of `wgpu::Surface::get_current_texture`, over any image type, so the choice of
 /// what to do with each is one function that runs without a GPU
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Got<T> {
+pub(crate) enum Got<T> {
     Success(T),
     Suboptimal(T),
     Timeout,
@@ -70,7 +70,7 @@ impl Got<wgpu::SurfaceTexture> {
 
 /// What [`WindowSurface::next_frame`] does with an answer
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Step<T> {
+pub(crate) enum Step<T> {
     /// draw on this image
     Draw(T),
     /// no image this frame; ask again next frame
@@ -84,7 +84,7 @@ enum Step<T> {
 /// The choices of [`WindowSurface::next_frame`], without the surface: counts, whether the surface
 /// is to be configured again, and the lost surfaces in a row
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-struct Chooser {
+pub(crate) struct Chooser {
     counts: FrameCounts,
     stale: bool,
     remakes_in_a_row: u32,
@@ -92,7 +92,7 @@ struct Chooser {
 
 impl Chooser {
     /// The step for `got`; `device_lost` is the reason the device was lost, if it was
-    fn choose<T>(&mut self, got: Got<T>, device_lost: Option<&str>) -> Step<T> {
+    pub(crate) fn choose<T>(&mut self, got: Got<T>, device_lost: Option<&str>) -> Step<T> {
         if !matches!(got, Got::Lost) {
             self.remakes_in_a_row = 0;
         }

@@ -404,7 +404,7 @@ let target = lock.acquire(Vec3::ZERO, Vec3::new(0.0, 0.0, 1.0), &cands);
 | physics3d | 1,632 | 24 | ALICE-Physics への adapter (`physics` feature): 安定 handle、固定 step の accumulator、ダンピング、接触、joint、スリープ |
 | math | 776 | 30 | Vec2/3/4、Mat4、Quat、Color、透視/正射影投影 |
 | renderer | 773 | 25 | ディファードGBuffer、RenderGraph (Kahnトポソート)、DebugRenderer |
-| app | 715 | 13 | `run_windowed()` (winit+wgpu)、`HeadlessRunner`、WAVエクスポート |
+| app | 1,396 | 23 | `run_windowed()` (winit+wgpu、失敗は `Err` で返る)、`HeadlessRunner`、WAVエクスポート |
 | navmesh | 960 | 27 | NavMesh、A*経路探索、SDF動的回避、群衆分離 (RVO)、**grid → NavMesh 自動生成**、**階層 A*** クラスタ計画 |
 | animation | 950 | 42 | キーフレーム (Linear/Step/Cubic)、トラック、クリップ、ステートマシン、**2-bone IK ソルバ**、**BlendTree1D** |
 | input | 587 | 16 | キーボード/マウス/ゲームパッド、ActionMap、軸バインディング |
@@ -434,7 +434,8 @@ let target = lock.acquire(Vec3::ZERO, Vec3::new(0.0, 0.0, 1.0), &cands);
 | gpu_mesh | 280 | 9 | GpuMeshDesc、VertexLayout、DrawCommand/DrawQueue |
 | simd_eval | 268 | 8 | SIMD 8-wide SDF評価 (wide f32x8)、Vec3x8、バッチeval |
 | lod | 264 | 13 | LODグループ選択、スクリーンカバレッジ、バッチカリング |
-| window | 263 | 15 | WindowConfig、キーマッピング、FrameTimer |
+| window | 294 | 16 | WindowConfig、キーマッピング、FrameTimer |
+| picture_window | 531 | 19 | 自分で描いた絵を出す窓 (`AppCallbacks::picture_size` / `picture`): byte はそのまま、最大の整数倍、mouse は絵の画素の座標、1 frame に押し 1 回、試験は tests/picture_window.rs |
 | **合計** | **22,300** | **793** | |
 
 ## 機能フラグ

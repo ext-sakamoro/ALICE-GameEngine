@@ -3,6 +3,8 @@
 ## [Unreleased]
 
 ### Added
+- `picture_window`: 自分で描いた RGBA の絵を窓に出す `AppCallbacks::picture_size` が大きさを返すと、`run_windowed` は組み込みの mesh の代わりに `AppCallbacks::picture` の絵 (`Picture::New` / `Same` / `Failed`) を出す 絵の byte は窓の画像の byte と同じで、窓に入る最大の整数倍で中央に置き、余りは黒 絵より小さい窓では縦横の比を保って縮める 窓は画面に入る最大の整数倍で始まる (`WindowConfig` の大きさは使わない) mouse の位置・button・wheel が絵の画素の座標で `EngineContext::input` に届く 1 frame に届くのは key か button の押し 1 回か wheel の 1 段までで、続きは次の frame に来た順で届く (押し続けた key の繰り返しは捨て、focus を失うと押していた物を全部離す) 窓に画像が無い frame でも新しい絵は GPU に渡り、隠れた窓は 100 ms ごとに進む log の target `alice_game_engine::frame` (debug) に、画像を待った時間と写した時間を 1 frame 1 行で出す 試験 `tests/picture_window.rs` 19 本 (窓の画像の全 byte を shader を使わずに並べた絵と、4 つの format × 7 つの大きさで比べる) と `app` の単体試験、変異 41 件 (`scripts/picture_window_mutants.py`)
+- `AppCallbacks::escape_closes`: `false` を返すと Escape で窓が閉じない (既定は今までどおり閉じる)
 - `font_text` (feature `font`): TrueType / OpenType の字体の文字を、使う大きさの画素で直接描く `TextPlan` に見た目 (字体・大きさ・太らせる量・字間) と出しうる文を集め、`TextPlan::draw` が最初の画面の前に 1 字 1 回ずつ描き (rayon の thread で分け、結果は thread の数によらない)、`TextSheet::paint` (feature `ui`) と `TextSheet::width` は描いた物を読むだけ 画素の値は輪郭までの正確な距離から決め、間に距離の表を置かない 点で出来た字体は点を画素に合わせられる (`TextStyle::dot_pitch`) 字体に無い字は `draw` が、集めていない字は `paint` が理由つきで断り、空白のまま出さない 試験 `tests/font_text.rs` 12 本 (期待する画素は試験の字体を作った形から別に計算) + doc 1 本、変異 30 件 (`scripts/font_text_mutants.py`)
 - feature `font` の依存: `alice-font` を 0.12.1 (feature `sfnt` つき) に上げ、`alice-det-math` を足した
 - `src/det_math_pins.rs` (feature `font`): この crate が呼ぶ `alice-det-math` の 6 関数 (`atan2_64` / `cos64` / `floor64` / `max64` / `min64` / `sin64`) と、記録した時の識別子 `alice-det-math` 側で計算が変わると build が止まるので、`font_text` の画素が黙って変わらない CI の `scripts/det_math_pins.sh` が、`src/` の呼び出しと一覧を ALICE-Law の検査で突き合わせ、一覧に無い呼び出し・呼んでいない行・読めた呼び出しが 0 件の時に fail する
@@ -13,6 +15,8 @@
 - feature `gpu`: `gpu::dispatch_compute_once(device, queue, …)` は window を持たない device と queue で compute を 1 回走らせて読み戻す `GpuContext::dispatch_compute_once` はこの関数を呼ぶだけになった `templates/gpu_compute_demo.rs` はこれを使う 試験 `tests/dispatch_compute_once.rs` (shader が書く `3 i + 1` の 64 語が返る、dispatch 0 では作った時の 0 が返る、読み戻し無しは空) を lavapipe の CI で回す
 
 ### Changed
+- **動作の変更 (窓を使う全部の program)**: 数字の key が届く `window::map_key` は `Digit0`〜`Digit9` と `Numpad0`〜`Numpad9` を `Key::Num0`〜`Num9` にする (今までは捨てていた)
+- **動作の変更 (窓を使う全部の program)**: `run_windowed` は、窓・surface・GPU を用意できない時に panic せず `Err` を返す (`init` も `update` も呼ばない) 途中で窓の画像が得られなくなった時と、engine が error で止まった時 (`Engine::error`) も、窓を閉じて `Err` を返す (今までは前者は `Ok`、後者は止まったまま窓が残った)
 - **動作の変更**: `ui::Rect::contains` は左と上の縁を含み、右と下の縁を含まない (今までは 4 辺とも含んだ) 整数の画素に置いた四角は覆う画素とちょうど同じ点だけを含み、隣り合う四角の境の点は片方だけに入る 幅か高さが 0 の四角は何も含まない `UiContext::hit_test` も同じ 右端か下端ちょうどの点が当たる事に頼る呼び出しは、四角を 1 広げる 試験 2 本 (4 辺・角・画素の数・境)、変異 5 件 (`scripts/ui_rect_mutants.py`)
 - **破壊的変更 (0.9.0)**: 依存 `wgpu` / `naga` を 25 から 31 (wgpu 31.0.1) に上げる wgpu の型を受け渡す API (`GpuContext`・`vrm_render`・`scene_image` など) は wgpu 31 の型になる
 - `scene_image`: 壊した (`destroy`) device での呼び出しは `SceneImageError::Device` を返す wgpu 31 は destroy の後の poll で初めて device を失ったことを知らせ、無効な device での資源の作成は error を出さないので、各呼び出しの前と後に待たずに poll する (`gpu_wait::poll_due`) 試験は、呼ぶ前に壊した device では処理が走らないこと、処理の中で壊した device ではその呼び出しが error になることを確かめ、前と後の poll をそれぞれ外す変異 (`scripts/scene_image_mutants.py`、変異は 16 件) で赤になる

@@ -136,6 +136,19 @@ impl GpuContext {
         height: u32,
         config: &GpuConfig,
     ) -> Result<Self, String> {
+        Self::open(instance, surface, width, height, config, false).await
+    }
+
+    /// As [`Self::from_surface`]; with `picture` the surface can be written through
+    /// [`Self::picture_format`], which keeps a picture's bytes
+    pub(crate) async fn open(
+        instance: &wgpu::Instance,
+        surface: &wgpu::Surface<'_>,
+        width: u32,
+        height: u32,
+        config: &GpuConfig,
+        picture: bool,
+    ) -> Result<Self, String> {
         let power = match config.power_preference {
             GpuPowerPreference::LowPower => wgpu::PowerPreference::LowPower,
             GpuPowerPreference::HighPerformance => wgpu::PowerPreference::HighPerformance,
@@ -165,12 +178,12 @@ impl GpuContext {
             .map_err(|e| format!("Device creation failed: {e}"))?;
 
         let surface_caps = surface.get_capabilities(&adapter);
-        let format = surface_caps
-            .formats
-            .iter()
-            .find(|f| f.has_srgb_suffix())
-            .copied()
-            .unwrap_or(surface_caps.formats[0]);
+        let can_view = adapter
+            .get_downlevel_capabilities()
+            .flags
+            .contains(wgpu::DownlevelFlags::SURFACE_VIEW_FORMATS);
+        let (format, written_as) =
+            crate::picture_window::choose_formats(&surface_caps.formats, can_view, picture)?;
 
         let surface_config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
@@ -183,7 +196,11 @@ impl GpuContext {
                 PresentMode::Immediate => wgpu::PresentMode::Immediate,
             },
             alpha_mode: surface_caps.alpha_modes[0],
-            view_formats: vec![],
+            view_formats: if written_as == format {
+                vec![]
+            } else {
+                vec![written_as]
+            },
             desired_maximum_frame_latency: 2,
             color_space: wgpu::SurfaceColorSpace::Auto,
         };
@@ -211,6 +228,17 @@ impl GpuContext {
     #[must_use]
     pub const fn surface_format(&self) -> wgpu::TextureFormat {
         self.surface_config.format
+    }
+
+    /// The format a picture is written to the surface through, so that its bytes stay as they are
+    #[cfg(feature = "window")]
+    pub(crate) fn picture_format(&self) -> wgpu::TextureFormat {
+        let config = &self.surface_config;
+        config
+            .view_formats
+            .first()
+            .copied()
+            .unwrap_or(config.format)
     }
 
     /// Creates a shader module from WGSL source.

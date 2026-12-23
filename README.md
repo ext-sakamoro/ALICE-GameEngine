@@ -259,7 +259,8 @@ use alice_game_engine::prelude::*;
 cargo run --example spinning_cube --features full
 ```
 
-Opens a window with a rotating colored cube rendered via wgpu. Press Escape to exit.
+Opens a window with a rotating colored cube rendered via wgpu. Press Escape to exit. A program that draws its own RGBA picture returns its size from
+`AppCallbacks::picture_size` and the picture from `AppCallbacks::picture`; the window then shows that instead.
 
 ## Examples — what runs out of the box
 
@@ -1041,7 +1042,7 @@ while !script.is_done() { script.step(&mut ctx); }
 | physics3d | 1,632 | 24 | Adapter to ALICE-Physics (`physics` feature): stable handles, fixed-step accumulator, damping, contacts, joints, sleeping |
 | math | 776 | 30 | Vec2/3/4, Mat4, Quat, Color, perspective+orthographic projection |
 | renderer | 773 | 25 | Deferred GBuffer, RenderGraph (Kahn topo sort), DebugRenderer |
-| app | 715 | 13 | `run_windowed()` (winit+wgpu), `HeadlessRunner`, WAV export |
+| app | 1,396 | 23 | `run_windowed()` (winit+wgpu, failures returned as `Err`), `HeadlessRunner`, WAV export |
 | navmesh | 960 | 27 | NavMesh, A* pathfinding, SDF avoidance, crowd separation (RVO), **grid→NavMesh auto-generation**, **hierarchical A*** with cluster planning |
 | animation | 950 | 42 | Keyframe (Linear/Step/Cubic), Track, Clip, Player, StateMachine, **2-bone IK solver**, **BlendTree1D** |
 | input | 587 | 16 | Keyboard/Mouse/Gamepad, ActionMap, axis binding, just_pressed |
@@ -1070,7 +1071,8 @@ while !script.is_done() { script.step(&mut ctx); }
 | gpu_mesh | 280 | 9 | GpuMeshDesc, VertexLayout, DrawCommand/DrawQueue |
 | simd_eval | 268 | 8 | SIMD 8-wide SDF evaluation (wide f32x8), Vec3x8, batch eval |
 | lod | 264 | 13 | LOD group selection, screen coverage, batch culling |
-| window | 263 | 15 | WindowConfig, key mapping, FrameTimer |
+| window | 294 | 16 | WindowConfig, key mapping, FrameTimer |
+| picture_window | 531 | 19 | A window for a picture the program draws itself (`AppCallbacks::picture_size` / `picture`): bytes unchanged, largest whole multiple, mouse in picture pixels, one press per frame; tests/picture_window.rs |
 | bridge | 642 | 12 | ALICE-xxx integration traits (`SdfEvaluator`, `CollisionProvider`, `AudioSampleProvider`, `WorldProvider`, `TextProcessor`, `AnimationProvider`, `NetworkTransport`, `SdfFontProvider`, ...), Plugin system |
 | **Total** | **22,300** | **793** | |
 

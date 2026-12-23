@@ -47,7 +47,7 @@
 //! | Physics (`physics` feature, delegates to ALICE-Physics) | `physics3d`, `collision`, `joint` |
 //! | Audio | [`audio`] |
 //! | Animation | [`animation`] |
-//! | Input | [`input`], [`window`], [`camera_controller`] |
+//! | Input | [`input`], [`window`], [`picture_window`], [`camera_controller`] |
 //! | UI | [`ui`], [`ui_canvas`], `font_text` (`font` feature) |
 //! | Gameplay | [`ability`], [`scripting`], [`navmesh`], [`particle`] |
 //! | 2D | [`scene2d`] |
@@ -117,6 +117,7 @@ pub mod notify;
 pub mod ocean;
 #[cfg(feature = "physics")]
 pub mod physics3d;
+pub mod picture_window;
 pub mod prelude;
 pub mod query;
 pub mod render_pipeline;
