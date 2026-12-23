@@ -48,7 +48,7 @@
 //! | Audio | [`audio`] |
 //! | Animation | [`animation`] |
 //! | Input | [`input`], [`window`], [`camera_controller`] |
-//! | UI | [`ui`], [`ui_canvas`] |
+//! | UI | [`ui`], [`ui_canvas`], `font_text` (`font` feature) |
 //! | Gameplay | [`ability`], [`scripting`], [`navmesh`], [`particle`] |
 //! | 2D | [`scene2d`] |
 //! | Asset | [`asset`], [`import`] |
