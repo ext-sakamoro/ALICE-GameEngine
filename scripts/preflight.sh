@@ -998,6 +998,12 @@ step "ci.yml / each-feature: cargo check --lib for each feature alone"
 ( export CARGO_TERM_COLOR="always"; python3 scripts/each_feature.py )
 )
 
+step "ci.yml / each-feature: alice-det-math functions called equal the pinned ones"
+(
+  gh_step ci.yml.each-feature
+( export CARGO_TERM_COLOR="always"; scripts/det_math_pins.sh )
+)
+
 step "ci.yml / mobile-build: cargo check (iOS aarch64)"
 (
   gh_step ci.yml.mobile-build

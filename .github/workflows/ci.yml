@@ -127,6 +127,10 @@ jobs:
       # --no-default-features; a failed check or nothing checked fails the step
       - name: cargo check --lib for each feature alone
         run: python3 scripts/each_feature.py
+      # src/det_math_pins.rs lists exactly the alice-det-math functions src/ calls (the call set read with
+      # `cargo metadata`; ALICE-Law's checker at .github/fold-set-pin); no use read fails
+      - name: alice-det-math functions called equal the pinned ones
+        run: scripts/det_math_pins.sh
 
   gpu-oracle:
     name: GPU oracles on a software adapter (lavapipe)
