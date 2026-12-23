@@ -48,7 +48,7 @@
 //! | Audio | [`audio`] |
 //! | Animation | [`animation`] |
 //! | Input | [`input`], [`window`], [`camera_controller`] |
-//! | UI | [`ui`], [`ui_canvas`] |
+//! | UI | [`ui`], [`ui_canvas`], `font_text` (`font` feature) |
 //! | Gameplay | [`ability`], [`scripting`], [`navmesh`], [`particle`] |
 //! | 2D | [`scene2d`] |
 //! | Asset | [`asset`], [`import`] |
@@ -83,6 +83,8 @@ pub mod environment_trajectory;
 pub mod field2d;
 pub mod fix128;
 pub mod flex;
+#[cfg(feature = "font")]
+pub mod font_text;
 pub mod gaussian_splat;
 pub mod gpu_bvh;
 pub mod gpu_mesh;

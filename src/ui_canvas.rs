@@ -320,6 +320,19 @@ impl UiCanvas {
         });
     }
 
+    /// Lays `ink` over `r`, its alpha scaled at each pixel by `values` (255 is all of it), one byte
+    /// for each pixel of `r`, rows top first.
+    #[cfg(feature = "font")]
+    #[allow(clippy::cast_possible_truncation)] // at most 255
+    pub(crate) fn coverage(&mut self, r: PixelRect, values: &[u8], ink: Rgba) {
+        debug_assert_eq!(values.len(), r.width as usize * r.height as usize);
+        self.paint(r, |col, row| {
+            let v = values[row as usize * r.width as usize + col as usize];
+            let alpha = nearest(u32::from(ink[3]) * u32::from(v), 255) as u8;
+            [ink[0], ink[1], ink[2], alpha]
+        });
+    }
+
     /// Lays `colour(column, row)`, counted from the top-left of `r`, over each pixel of `r` that is
     /// on the canvas.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]

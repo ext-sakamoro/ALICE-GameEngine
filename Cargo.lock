@@ -27,10 +27,11 @@ dependencies = [
 
 [[package]]
 name = "alice-font"
-version = "0.12.0"
-source = "git+https://github.com/ext-sakamoro/ALICE-Font?branch=main#d867b81c4b075f1518519d0f3ba818a8e719cb09"
+version = "0.12.1"
+source = "git+https://github.com/ext-sakamoro/ALICE-Font?branch=main#8e315a3e0d36f91684d881481643959d77bffe9c"
 dependencies = [
  "alice-det-math",
+ "alice-sfnt",
  "alice-zip",
 ]
 
@@ -38,6 +39,7 @@ dependencies = [
 name = "alice-game-engine"
 version = "0.9.0"
 dependencies = [
+ "alice-det-math",
  "alice-font",
  "alice-physics",
  "alice-sdf",
@@ -99,6 +101,11 @@ dependencies = [
  "thiserror 2.0.21",
  "wide",
 ]
+
+[[package]]
+name = "alice-sfnt"
+version = "0.1.0"
+source = "git+https://github.com/ext-sakamoro/ALICE-Font?branch=main#8e315a3e0d36f91684d881481643959d77bffe9c"
 
 [[package]]
 name = "alice-zip"

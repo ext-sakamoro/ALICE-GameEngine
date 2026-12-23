@@ -961,6 +961,12 @@ step "ci.yml / test: UI-canvas mutants"
 ( export CARGO_TERM_COLOR="always"; python3 scripts/ui_canvas_mutants.py )
 )
 
+step "ci.yml / test: Font-text mutants"
+(
+  gh_step ci.yml.test
+( export CARGO_TERM_COLOR="always"; python3 scripts/font_text_mutants.py )
+)
+
 step "ci.yml / test: Doc check (RUSTDOCFLAGS=-Dwarnings)"
 (
   gh_step ci.yml.test
@@ -1145,6 +1151,17 @@ step "ci.yml / test: Test (ui canvas)"
   cargo test --features ui,font --test ui_canvas 2>&1 | python3 scripts/min_passed.py ui_canvas=11
   # the doc example's count is held by the mutants step below (its base run must pass 12)
   cargo test --features ui,font --doc ui_canvas
+)
+)
+
+step "ci.yml / test: Test (text from a font file)"
+(
+  gh_step ci.yml.test
+(
+  export CARGO_TERM_COLOR="always"
+  cargo test --features ui,font --test font_text 2>&1 | python3 scripts/min_passed.py font_text=12
+  # the doc example's count is held by the mutants step below (its base run must pass 12)
+  cargo test --features ui,font --doc font_text
 )
 )
 
