@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Mutants of src/save_file.rs; each must turn a test red (tests/save_file.rs, or the module's own
-test of the folder). The mutants are made in a separate checkout of HEAD, never in the tree this is
+tests). The mutants are made in a separate checkout of HEAD, never in the tree this is
 run from, and that checkout is removed at the end. Run from the repository root with the files
 committed:
     python3 scripts/save_file_mutants.py
@@ -21,6 +21,7 @@ M = [
     ("a copy instead of a new name", RENAME, "        fs::copy(&temporary, self.path.join(name))?;\n"),
     ("the folder's sync not a step", "        before(Step::SyncFolder)?;\n", ""),
     ("no lock taken", "        lock.try_lock().map_err(", "        Ok::<(), TryLockError>(()).map_err("),
+    ("the lock left to the last handle", "        let _ = self.lock.unlock();\n", ""),
     ("a shared lock", "lock.try_lock()", "lock.try_lock_shared()"),
     ("one in use said to be a failure", "TryLockError::WouldBlock => OpenError::InUse", "TryLockError::WouldBlock => OpenError::Io(io::ErrorKind::WouldBlock.into())"),
     ("what a stopped program left stays", "match fs::remove_file(path.join(TEMPORARY)) {", "match fs::metadata(path.join(TEMPORARY)).map(drop) {"),
@@ -39,7 +40,7 @@ M = [
     ("the home for XDG_DATA_HOME", "            Some(data) => data,\n", "            Some(data) => path(\"HOME\").unwrap_or(data).join(\".local/share\"),\n"),
 ]
 # not here: a lock that fails for another reason than being taken (no test can make one)
-BASE = 9
+BASE = 10
 
 
 def run(tree, env):

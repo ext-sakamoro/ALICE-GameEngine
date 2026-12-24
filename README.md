@@ -1073,7 +1073,7 @@ while !script.is_done() { script.step(&mut ctx); }
 | lod | 264 | 13 | LOD group selection, screen coverage, batch culling |
 | window | 294 | 16 | WindowConfig, key mapping, FrameTimer |
 | picture_window | 531 | 19 | A window for a picture the program draws itself (`AppCallbacks::picture_size` / `picture`): bytes unchanged, largest whole multiple, mouse in picture pixels, one press per frame; tests/picture_window.rs |
-| save_file | 263 | 9 | Files a program keeps between its runs (std only): `data_dir` per system, one writer at a time (`SaveDir::open` takes a lock), a replacement that leaves the old file or the new one whole; tests/save_file.rs |
+| save_file | 286 | 10 | Files a program keeps between its runs (std only): `data_dir` per system, one writer at a time (`SaveDir::open` takes a lock), a replacement that leaves the old file or the new one whole; tests/save_file.rs |
 | bridge | 642 | 12 | ALICE-xxx integration traits (`SdfEvaluator`, `CollisionProvider`, `AudioSampleProvider`, `WorldProvider`, `TextProcessor`, `AnimationProvider`, `NetworkTransport`, `SdfFontProvider`, ...), Plugin system |
 | **Total** | **22,300** | **793** | |
 

@@ -136,8 +136,16 @@ pub enum Step {
 #[derive(Debug)]
 pub struct SaveDir {
     path: PathBuf,
-    /// Closing the file gives the lock back.
-    _lock: File,
+    lock: File,
+}
+
+impl Drop for SaveDir {
+    /// Closing the file is not enough: where a new process begins as a copy of this one, it has the
+    /// open file too until its own program starts, and the lock would last as long.
+    fn drop(&mut self) {
+        // nobody is left to tell, and the end of the program gives it back
+        let _ = self.lock.unlock();
+    }
 }
 
 impl SaveDir {
@@ -163,7 +171,7 @@ impl SaveDir {
         }
         Ok(Self {
             path: path.to_path_buf(),
-            _lock: lock,
+            lock,
         })
     }
 
@@ -222,6 +230,21 @@ impl SaveDir {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A second handle of the lock's file, as a process that is just being started has one.
+    #[test]
+    fn save_file_lock_goes_with_the_value_and_not_with_its_last_handle() {
+        let name = format!("save-file-{}-handle", std::process::id());
+        let path = std::env::temp_dir().join(name);
+        let saves = SaveDir::open(&path).expect("opens");
+        let handle = saves.lock.try_clone().expect("a second handle");
+        assert!(matches!(SaveDir::open(&path), Err(OpenError::InUse)));
+        drop(saves);
+        let again = SaveDir::open(&path).map(drop);
+        drop(handle);
+        fs::remove_dir_all(&path).expect("removed");
+        again.expect("opens while the second handle is open");
+    }
 
     #[cfg(unix)]
     #[test]
