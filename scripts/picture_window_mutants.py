@@ -15,7 +15,7 @@ RUNS = [
     ["--features", "window", "--test", "picture_window", "--", "--include-ignored"],
     ["--features", "window,physics", "--lib", "--", "app::run_tests::", "window::tests::map_key"],
 ]
-BASE = [19, 16]
+BASE = [19, 17]
 M = [
     # the copy pass
     ("an sRGB view", PIC, "        return Ok((format, twin));", "        return Ok((format, format));"),
@@ -68,6 +68,9 @@ M = [
     ("the loop's own error lost", APP, "self.failure.map_or(ended, Err)", "self.failure.map_or_else(|| ended.or(Ok(())), Err)"),
     ("the engine's error not looked at", APP, "if let Some(error) = engine.error() {", "if let Some(error) = engine.error().filter(|_| false) {"),
     ("the end of the images not a failure", APP, '            self.fail(format!("no more images: {reason}"));\n', "            drop(reason);\n"),
+    ("the end not told", APP, "            self.callbacks.exiting();\n", ""),
+    ("the end told twice", APP, "if self.engine.take().is_some() {", "if self.engine.is_some() {"),
+    ("the end told to one that never started", APP, "if self.engine.take().is_some() {", "if self.engine.take().is_some() || self.failure.is_some() {"),
     ("frames after a failure", APP, "        self.state = AppState::Exiting;\n        self.failure", "        self.failure"),
 ]
 

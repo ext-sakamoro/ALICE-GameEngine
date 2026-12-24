@@ -436,6 +436,7 @@ let target = lock.acquire(Vec3::ZERO, Vec3::new(0.0, 0.0, 1.0), &cands);
 | lod | 264 | 13 | LODグループ選択、スクリーンカバレッジ、バッチカリング |
 | window | 294 | 16 | WindowConfig、キーマッピング、FrameTimer |
 | picture_window | 531 | 19 | 自分で描いた絵を出す窓 (`AppCallbacks::picture_size` / `picture`): byte はそのまま、最大の整数倍、mouse は絵の画素の座標、1 frame に押し 1 回、試験は tests/picture_window.rs |
+| save_file | 263 | 9 | program が次に開くまで残す file (標準 library だけ): OS ごとの置き場 `data_dir`、書くのは 1 度に 1 つの program (`SaveDir::open` が錠を取る)、前の中身か新しい中身のどちらか丸ごとが残る置き換え、試験は tests/save_file.rs |
 | **合計** | **22,300** | **793** | |
 
 ## 機能フラグ

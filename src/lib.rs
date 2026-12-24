@@ -122,6 +122,7 @@ pub mod prelude;
 pub mod query;
 pub mod render_pipeline;
 pub mod resource;
+pub mod save_file;
 pub mod scene2d;
 pub mod scene_graph;
 pub mod scene_io;

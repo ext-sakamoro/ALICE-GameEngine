@@ -59,6 +59,12 @@ pub trait AppCallbacks {
     fn escape_closes(&self) -> bool {
         true
     }
+
+    /// Called once when the program ends, whatever ended it: the window was closed, the system asked
+    /// the program to quit, or it failed. Not called when [`Self::init`] was not. Work that has to be
+    /// finished belongs here and not after `run_windowed`: on macOS a program that is told to quit
+    /// ends without coming back from it.
+    fn exiting(&mut self) {}
 }
 
 // ---------------------------------------------------------------------------
@@ -337,6 +343,14 @@ impl Run {
             Some(REST)
         } else {
             None
+        }
+    }
+
+    /// The program ends now. There is no frame after this, and a second call does nothing
+    fn exiting(&mut self) {
+        self.state = AppState::Exiting;
+        if self.engine.take().is_some() {
+            self.callbacks.exiting();
         }
     }
 
@@ -866,6 +880,11 @@ impl winit::application::ApplicationHandler for WindowedApp {
         }
     }
 
+    // every end comes through here; a quit of the system's menu sends no CloseRequested
+    fn exiting(&mut self, _event_loop: &winit::event_loop::ActiveEventLoop) {
+        self.run.exiting();
+    }
+
     fn resumed(&mut self, event_loop: &winit::event_loop::ActiveEventLoop) {
         if self.window.is_some() || self.run.state != AppState::WaitingForWindow {
             return;
@@ -1169,6 +1188,7 @@ mod run_tests {
     struct Notes {
         inits: u32,
         updates: u32,
+        ends: u32,
         /// the keys of each update that were just pressed
         pressed: Vec<Vec<Key>>,
         /// what the next frames show, first to last; `Same` when empty
@@ -1193,6 +1213,9 @@ mod run_tests {
                 .filter(|k| ctx.input.is_key_just_pressed(*k))
                 .collect();
             notes.pressed.push(keys);
+        }
+        fn exiting(&mut self) {
+            self.notes.borrow_mut().ends += 1;
         }
         fn picture_size(&self) -> Option<(u32, u32)> {
             self.size
@@ -1233,6 +1256,32 @@ mod run_tests {
             assert!(!run.frame(DT, |_| Ok(())));
             assert_eq!((notes.borrow().inits, notes.borrow().updates), (0, 0));
             assert_eq!(run.result(Ok(())), Err("no window".into()));
+        }
+    }
+
+    #[test]
+    fn a_started_program_is_told_once_that_it_ends() {
+        for size in [None, Some(SIZE)] {
+            // running, and after a failure
+            for failure in [None, Some("lost")] {
+                let (mut run, notes) = run(size);
+                run.start(Ok(()));
+                if let Some(why) = failure {
+                    assert_eq!(run.image::<u8>(Err(why.into())), None);
+                }
+                assert_eq!(notes.borrow().ends, 0);
+                run.exiting();
+                assert_eq!(notes.borrow().ends, 1);
+                run.exiting();
+                assert!(!run.frame(DT, |_| Ok(())));
+                assert_eq!((notes.borrow().ends, notes.borrow().updates), (1, 0));
+                assert_eq!(run.result(Ok(())).is_err(), failure.is_some());
+            }
+            // one that never started has nothing to finish
+            let (mut run, notes) = run(size);
+            assert!(run.start::<()>(Err("no window".into())).is_none());
+            run.exiting();
+            assert_eq!(notes.borrow().ends, 0);
         }
     }
 

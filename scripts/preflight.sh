@@ -993,6 +993,12 @@ step "ci.yml / physics: Input-script mutants"
 ( export CARGO_TERM_COLOR="always"; python3 scripts/input_script_mutants.py )
 )
 
+step "ci.yml / physics: Save-file mutants"
+(
+  gh_step ci.yml.physics
+( export CARGO_TERM_COLOR="always"; python3 scripts/save_file_mutants.py )
+)
+
 step "ci.yml / each-feature: cargo check --lib for each feature alone"
 (
   gh_step ci.yml.each-feature
@@ -1194,7 +1200,7 @@ step "ci.yml / physics: Test (physics)"
 (
   export CARGO_TERM_COLOR="always"
   set -o pipefail
-  cargo test --features physics 2>&1 | python3 scripts/min_passed.py lib=1045 input_script=9 physics_hub_analytic=23 physics_hub_degenerate=10 physics_step_refused=4 vrm_reader=10 vrm0_reader=8 vrm_node_matrix=6 vrm_occlusion=3 vrm_occlusion_reach=1 walled_field=3
+  cargo test --features physics 2>&1 | python3 scripts/min_passed.py lib=1047 input_script=9 physics_hub_analytic=23 physics_hub_degenerate=10 physics_step_refused=4 vrm_reader=10 vrm0_reader=8 vrm_node_matrix=6 vrm_occlusion=3 vrm_occlusion_reach=1 walled_field=3 save_file=8
 )
 )
 
