@@ -129,6 +129,16 @@ jobs:
       # --no-default-features; a failed check or nothing checked fails the step
       - name: cargo check --lib for each feature alone
         run: python3 scripts/each_feature.py
+      # short sounds over one another: the pure mixing, and the call the output device makes (no device needed)
+      - name: Test (voices)
+        run: |
+          set -o pipefail
+          cargo test --features audio --test voices 2>&1 | python3 scripts/min_passed.py --no-ignored voices=5
+          cargo test --features audio_output --lib audio_output 2>&1 | python3 scripts/min_passed.py lib=1
+      - name: Clippy (audio_output)
+        run: cargo clippy --features audio_output --lib --test voices -- -W clippy::all
+      - name: Voices mutants
+        run: python3 scripts/voices_mutants.py
       # src/det_math_pins.rs lists exactly the alice-det-math functions src/ calls (the call set read with
       # `cargo metadata`; ALICE-Law's checker at .github/fold-set-pin); no called function read fails
       - name: alice-det-math functions called equal the pinned ones

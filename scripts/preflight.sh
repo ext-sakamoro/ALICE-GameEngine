@@ -6,7 +6,7 @@
 # Run `--quick` before every push.
 #
 # usage: scripts/preflight.sh [--quick]   (--quick skips the test / bench suites)
-# generator rev 51078265799b137d5c5c977994d55048a454c0a9
+# generator rev caef941612cef9d78ef5bd0d0843e0292bcf949c
 set -euo pipefail
 [ -z "${ALICE_PREFLIGHT_RUNNING:-}" ] || { echo "preflight: already running in this process tree (pid ${ALICE_PREFLIGHT_RUNNING}): a step runs this file again" >&2; exit 1; }
 export ALICE_PREFLIGHT_RUNNING=$$
@@ -74,6 +74,12 @@ heavy_slot_is_perl() {
   fi
   [ "$(ps -o ucomm= -p "$1" 2>/dev/null | tr -d ' ')" = perl ]
 }
+# ps for a listing that names commands: every byte outside ASCII as `?`. In a UTF-8 locale one command line cut in the
+# middle of a character ends the reader at that line: awk in heavy_slot_live (the keepers after it are missed), cut in
+# heavy_slot_light_guard (a cargo of the same take is missed) and behind heavy_slot_tree (the kill of a tree gets no
+# pid and ends nothing), python in heavy_slot_mem_snapshot (the footprint is given up for the RSS); grep in
+# heavy_slot_in_use does not match behind such a byte (a live run is missed) (2026-12-25)
+heavy_slot_ps() { (set -o pipefail; ps "$@" 2>/dev/null | LC_ALL=C tr '\200-\377' '?'); }
 # "<k> <holder pid>" of every slot of $1 held by a live keeper (from the keepers' process titles: a perl process
 # whose title names this dir, while its holder lives). A slot whose keeper has no title (a keeper of a copy of this
 # block from before the titles: an older generated preflight, or a run started before the update) is read from
@@ -86,7 +92,7 @@ heavy_slot_live() {
     kill -0 "$h" 2>/dev/null || continue
     titled="${titled:+$titled
 }$k $h"
-  done < <(ps -A -ww -o pid=,command= 2>/dev/null | awk -v hex="$hex" '
+  done < <(heavy_slot_ps -A -ww -o pid=,command= | awk -v hex="$hex" '
     { if (match($0, /alice-heavy-slot keeper slot=[0-9]+ holder=[0-9]+ dirhex=[0-9a-f]+ end/)) {
         split(substr($0, RSTART, RLENGTH), w, /[ =]/)
         if (w[8] == hex) print $1, w[4], w[6] } }')
@@ -191,7 +197,7 @@ heavy_slot_acquire() {
   # descriptor open for `<(exec perl … 7>&-)`, measured 2026-11-25; and fd 9 / 5, a held slot's lock: every helper
   # closes them, only the command keeps them)
   exec 8< <(exec 7>&- 9>&- 5>&-; exec perl -MFcntl=:flock -MTime::HiRes=time,sleep -e '
-    my ($dir, $n, $limit, $stall, $class, $age, $qname, $lock, $title, $label, $rkey, $hold, $dscript, $dkey, $pool, $infop, $last) = @ARGV;
+    my ($dir, $n, $limit, $stall, $class, $age, $qname, $lock, $title, $label, $rkey, $hold, $dscript, $dkey, $pool, $infop, $last, $shell, $tool) = @ARGV;
     $last = (defined $last && $last eq "last") ? 1 : 0;  # (goes after every other waiter, whenever it asked)
     my $orig = $class;  # (a promoted work waiter ranks as land but is still a work take for the one-work rule)
     # disk (disk_reserve.py admit): the head of the queue takes a slot only when the disk can hold its build next to
@@ -303,26 +309,40 @@ heavy_slot_acquire() {
       my $secs = 0; $secs = $secs * 60 + $_ for split /:/, $et;
       return time - ($secs + $days * 86400) <= $stamp + 2;
     };
-    # one work take at a time on the heavy slots: true while a held slot (its lock held by its keeper, its info
-    # naming class `work`) is a work take; only a work waiter asks. The lock, not the pid: a killed holder that its
-    # parent has not reaped still answers kill 0, while its keeper (and the lock) is gone within a second
-    my @fh;  # (the lock file of each slot, opened below; declared here for $work_busy)
-    # (only while a slot is free: with every slot held the waiter waits as before, and marks nothing)
-    my $work_busy = sub {
-      return 0 unless defined $pool && $pool eq "heavy" && $orig eq "work";
-      my ($free, $work) = (0, 0);
+    # one work take at a time on the heavy slots; only a work waiter asks. Two answers, not one: is another slot held by
+    # a work take (its lock held by its keeper, its info naming class `work`), and is a slot free. The lock, not the pid:
+    # a killed holder that its parent has not reaped still answers kill 0, while its keeper (and the lock) is gone
+    # within a second. Until 2026-12-25 one answer, "work and free", was read as leave to take when it was no: a probe of
+    # another waiter on the free slot made it look held, the answer was no, and a second work take ran (05:36:06)
+    my @fh;  # (the lock file of each slot, opened below; declared here for $look)
+    my $rule = defined $pool && $pool eq "heavy" && $orig eq "work";
+    my $look = sub {
+      my $own = shift;  # (a slot this keeper holds is not asked: a second lock call on it would give it away)
+      my ($work, $free) = (0, 0);
       for my $k (0 .. $n - 1) {
+        next if $k == $own;
         if (flock($fh[$k], LOCK_EX | LOCK_NB)) { flock($fh[$k], LOCK_UN); $free = 1; next }  # (nobody holds slot k)
-        # (a held slot whose info is not written yet, or names a holder that is gone, counts as work: two work
-        # takes asking at once would otherwise both take a slot before either wrote its info)
+        # (a held slot whose info is not written yet, or names a holder that is gone, counts as work: a copy of this
+        # block from before the grant holds its lock before it writes its info)
         my @l;
         if (open(my $i, "<", "$dir/$infop$k")) { @l = <$i>; close $i; chomp @l }
         $work = 1 if @l < 5 || $l[0] !~ /^\d+$/ || !kill(0, $l[0]) || $l[4] eq "work";
       }
-      return $free && $work;
+      return ($work, $free);
     };
+    # the grant: one work waiter at a time looks at the slots and takes one, so the look of one is never in the way of
+    # another, and two never both find the lane empty. A lock on the file work-grant, never waited for, held from the
+    # look to the info of the slot taken, let go on every way out, by the kernel when the keeper dies. The file is never
+    # removed: a new file under the name would give two owners. Pid and time in it are for `status`
+    my $gfh;
+    my $grant = sub {
+      return 0 unless flock($gfh, LOCK_EX | LOCK_NB);
+      truncate($gfh, 0); syswrite($gfh, "$$\n" . int(time) . "\n");
+      return 1;
+    };
+    my $ungrant = sub { flock($gfh, LOCK_UN) if $rule };
     my $wmark = sub { "$q/.work-$me" };
-    my ($wb, $wlast) = (0, 0);
+    my ($wb, $wlast, $wsay) = (0, 0, 0);  # ($wb: may not take now; $wsay: held by the one-work rule with a slot free)
     my $clear = sub { unlink $mark->() };
     END {
       unlink $ticket if defined $ticket; if (defined $me) { unlink "$q/.disk-$me"; unlink "$q/.work-$me" }
@@ -335,6 +355,7 @@ heavy_slot_acquire() {
     $SIG{TERM} = sub { exit 0 };
     # (the descriptions the shell opened on fd 20 + k: a lock taken here is held by the shell too, see above)
     for my $k (0 .. $n - 1) { open($fh[$k], ">>&=", 20 + $k) or do { print "error $!\n"; exit 2 } }
+    if ($rule) { open($gfh, ">>", "$dir/work-grant") or do { print "error $!\n"; exit 2 } }
     print "pid $$\n";
     my $start = time; my $note = 0; my $best; my $moved = time;
     while (1) {
@@ -381,22 +402,42 @@ heavy_slot_acquire() {
         if ($dok) { $clear->() } elsif (open(my $mf, ">", $mark->() . ".tmp")) { print $mf "$dwhy\n"; close $mf; rename $mark->() . ".tmp", $mark->() }
         $moved = time if !$dok;  # (waiting for disk is not a stalled queue: the head does not give up for it)
       }
-      if (($eligible && $dok) || $wonly) {
-        $wb = $work_busy->();
-        if (!$wb) { unlink $wmark->() }
+      if (!$rule) { $wb = 0 }
+      elsif (!(($eligible && $dok) || $wonly)) { ($wb, $wsay) = (0, 0); unlink $wmark->() }
+      elsif (!$grant->()) {
+        # another work waiter is asking: not asked, so no answer. It does not take, and a mark it has stays fresh (the
+        # land waiters behind it pass by that mark)
+        $wb = 1;
+        if (time - $wlast >= 5 && utime(undef, undef, $wmark->())) { $wlast = time }
+      } else {
+        my ($work, $free) = $look->(-1);
+        ($wb, $wsay) = ($work, $work && $free);
+        # (marked only while a slot is free: with every slot held nobody can pass, and the waiter waits as before)
+        if (!$wsay) { unlink $wmark->() }
         elsif (time - $wlast >= 5 && open(my $wf, ">", $wmark->() . ".tmp")) {
           print $wf "one work take at a time\n"; close $wf; rename $wmark->() . ".tmp", $wmark->(); $wlast = time;
         }
-      } else { $wb = 0; unlink $wmark->() }
+        $ungrant->() if $wb || $wonly;
+      }
       if ($eligible && $dok && !$wb) {
         for my $k (0 .. $n - 1) {
           next unless flock($fh[$k], LOCK_EX | LOCK_NB);
+          # (a copy of this block from before the grant may have taken another slot since the look)
+          if ($rule && ($look->($k))[0]) { flock($fh[$k], LOCK_UN); $wb = 1; last }
           $clear->(); unlink $ticket; undef $ticket; unlink $res if $res ne "";
           $0 = "alice-heavy-slot $title slot=$k holder=$parent dirhex=" . unpack("H*", $dir) . " end";
+          # the info before the answer and before the grant goes: the next work waiter to look reads whose slot this is
+          my $itmp = "$dir/.tmp-info-$$";
+          if (open(my $if, ">", $itmp)) {
+            my $ok = print $if join("\n", $shell, int(time), $label, $tool, $orig) . "\n";
+            if (close($if) && $ok) { rename $itmp, "$dir/$infop$k" } else { unlink $itmp }
+          }
+          $ungrant->();
           print "held $k\n"; close(STDOUT);
           sleep 1 while getppid() == $parent;
           exit 0;
         }
+        $ungrant->();
       }
       my $w = int(time - $start);
       if ($class eq "work" && !$last && $w >= $age) { $class = "land (promoted)" }  # (renamed at the next poll)
@@ -405,11 +446,11 @@ heavy_slot_acquire() {
       if ($w >= $limit) { unlink $res if $res ne ""; $clear->(); print "timeout\n"; exit 1 }
       if (time - $moved >= $stall) { unlink $res if $res ne ""; $clear->(); print "stalled\n"; exit 1 }
       if ($res ne "" && time - $touched >= 30) { utime(undef, undef, $res); $touched = time }
-      if ($w >= $note) { printf "wait %d %d %s%s%s\n", ($place // 0) + 1, $w, $class, $dok ? "" : " disk", $wb ? " worklimit" : ""; $note += 60 }
+      if ($w >= $note) { printf "wait %d %d %s%s%s\n", ($place // 0) + 1, $w, $class, $dok ? "" : " disk", $wsay ? " worklimit" : ""; $note += 60 }
       sleep 0.2;
       exit 3 if getppid() != $parent;
     }
-  ' "$d" "$n" "$limit" "$stall" "$class" "$age" "$queue" "$lock" "$title" "$label" "$rkey" "$hold" "$dscript" "$dkey" "$pool" "$info" "$last")
+  ' "$d" "$n" "$limit" "$stall" "$class" "$age" "$queue" "$lock" "$title" "$label" "$rkey" "$hold" "$dscript" "$dkey" "$pool" "$info" "$last" "$$" "$tool")
   while IFS= read -r line <&8; do
     case "$line" in
       "pid "*) HEAVY_SLOT_KEEPER=${line#pid } ;;
@@ -430,7 +471,9 @@ heavy_slot_acquire() {
         if [ "$pool" = light ]; then eval "exec 5>&$((20 + HEAVY_SLOT_INDEX))"; else eval "exec 9>&$((20 + HEAVY_SLOT_INDEX))"; fi
         heavy_slot_close_lock_fds "$n"
         HEAVY_SLOT_INFO="$d/$info$HEAVY_SLOT_INDEX"
-        printf '%s\n%s\n%s\n%s\n%s\n' "$$" "$(date +%s)" "$label" "$tool" "$class" > "$HEAVY_SLOT_INFO"
+        # (the keeper wrote the info before it answered; this shell writes it only when that failed)
+        [ "$(sed -n 1p "$HEAVY_SLOT_INFO" 2>/dev/null)" = "$$" ] ||
+          printf '%s\n%s\n%s\n%s\n%s\n' "$$" "$(date +%s)" "$label" "$tool" "$class" > "$HEAVY_SLOT_INFO"
         declare -F heavy_slot_job_record >/dev/null && heavy_slot_job_record "$label"
         # the take's reservation, kept by a tracker that samples its target dirs and records the peak when it ends
         if [ -n "$dscript" ]; then
@@ -604,7 +647,26 @@ heavy_slot_tree_in() {
       for (i = 1; i <= NR; i++) if (pid[i] in in_tree) print pid[i], rss[i], cmd[i]
     }'
 }
-heavy_slot_tree() { ps -A -o pid=,ppid=,rss=,comm= | heavy_slot_tree_in "$@"; }
+heavy_slot_tree() { heavy_slot_ps -A -o pid=,ppid=,rss=,comm= | heavy_slot_tree_in "$@"; }
+# kills the processes of a listing on stdin (heavy_slot_tree_in's) of the tree of $1. With no pid in it nothing of the
+# listing is killed: it says so, kills $1 and the process group $1 leads instead, and returns 1 (until 2026-12-26 an
+# empty list ended nothing and the caller named the take as stopped)
+heavy_slot_kill_tree() {
+  local root=$1 pids
+  pids=$(cut -d" " -f1 2>/dev/null | grep -E '^[0-9]+$') || pids=""
+  if [ -n "$pids" ]; then
+    # shellcheck disable=SC2086 # one pid per word
+    kill -9 $pids 2>/dev/null || true
+    return 0
+  fi
+  if kill -0 "$root" 2>/dev/null; then
+    echo "[heavy-slot] the processes of the take could not be listed: only $root and its process group are sent the kill" >&2
+    kill -9 "$root" -- "-$root" 2>/dev/null || true
+  else
+    echo "[heavy-slot] the processes of the take could not be listed and $root is gone: nothing was killed" >&2
+  fi
+  return 1
+}
 # every process as `<pid> <ppid> <KiB> <comm>`, the KiB being its physical footprint (macOS: proc_pid_rusage
 # ri_phys_footprint; Linux: RssAnon + RssShmem + VmSwap) and its RSS where that cannot be read. RSS alone misses memory the
 # kernel compressed: on 2026-10-28 a test filling 16 GiB with zeros showed 3 MiB of RSS until the machine stopped
@@ -612,7 +674,7 @@ heavy_slot_tree() { ps -A -o pid=,ppid=,rss=,comm= | heavy_slot_tree_in "$@"; }
 # is the plain RSS listing (heavy_slot_watch notes that once).
 heavy_slot_mem_snapshot() {
   local listing
-  listing=$(ps -A -o pid=,ppid=,rss=,comm= 2>/dev/null) || return 1
+  listing=$(heavy_slot_ps -A -o pid=,ppid=,rss=,comm=) || return 1
   if command -v python3 >/dev/null 2>&1; then
     printf '%s\n' "$listing" | python3 -c '
 import ctypes, ctypes.util, sys
@@ -708,8 +770,7 @@ heavy_slot_watch() {
         top=$(printf '%s\n' "$tree" | sort -k2,2nr | head -1)
         named=$(heavy_slot_name_top "$top" 2>&1)
         heavy_slot_record_kill "$tree" rss-cap
-        # shellcheck disable=SC2046 # one pid per word
-        kill -9 $(printf '%s\n' "$tree" | cut -d" " -f1) 2>/dev/null || true
+        printf '%s\n' "$tree" | heavy_slot_kill_tree "$root" || true
         echo "[heavy-slot] RSS cap $(awk -v c="$cap" 'BEGIN { printf "%g", c / 1024 }')GiB exceeded by ${top%% *} $(printf '%s\n' "$top" | cut -d" " -f3-) (tree $sum MiB, physical footprint)" >&2
         echo "$named" >&2
         return 137
@@ -1005,6 +1066,19 @@ step "ci.yml / each-feature: cargo check --lib for each feature alone"
 ( export CARGO_TERM_COLOR="always"; python3 scripts/each_feature.py )
 )
 
+step "ci.yml / each-feature: Clippy (audio_output)"
+(
+  gh_step ci.yml.each-feature
+relint
+( export CARGO_TERM_COLOR="always"; cargo clippy --features audio_output --lib --test voices -- -W clippy::all )
+)
+
+step "ci.yml / each-feature: Voices mutants"
+(
+  gh_step ci.yml.each-feature
+( export CARGO_TERM_COLOR="always"; python3 scripts/voices_mutants.py )
+)
+
 step "ci.yml / each-feature: alice-det-math functions called equal the pinned ones"
 (
   gh_step ci.yml.each-feature
@@ -1201,6 +1275,17 @@ step "ci.yml / physics: Test (physics)"
   export CARGO_TERM_COLOR="always"
   set -o pipefail
   cargo test --features physics 2>&1 | python3 scripts/min_passed.py lib=1048 input_script=9 physics_hub_analytic=23 physics_hub_degenerate=10 physics_step_refused=4 vrm_reader=10 vrm0_reader=8 vrm_node_matrix=6 vrm_occlusion=3 vrm_occlusion_reach=1 walled_field=3 save_file=8
+)
+)
+
+step "ci.yml / each-feature: Test (voices)"
+(
+  gh_step ci.yml.each-feature
+(
+  export CARGO_TERM_COLOR="always"
+  set -o pipefail
+  cargo test --features audio --test voices 2>&1 | python3 scripts/min_passed.py --no-ignored voices=5
+  cargo test --features audio_output --lib audio_output 2>&1 | python3 scripts/min_passed.py lib=1
 )
 )
 
