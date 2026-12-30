@@ -9,7 +9,7 @@ import hashlib, os, pathlib, re, shutil, subprocess, sys, tempfile
 SRC = "src/voices.rs"
 FILES = [SRC, "tests/voices.rs"]
 M = [
-    ("one after another", "            let mut sum = 0.0;\n", "            let mut sum = 0.0f32;\n            let mut first = true;\n"),
+    ("the loudest alone", "sum += voice.gain * wave[voice.at]", "sum = f32::max(sum, voice.gain * wave[voice.at])"),
     ("the first one gives way", ".min_by_key(|&i| left(&self.on[i]))", ".next()"),
     ("the one with the most left gives way", ".min_by_key(", ".max_by_key("),
     ("no bend", "frame.fill(bend(sum * self.volume))", "frame.fill(sum * self.volume)"),

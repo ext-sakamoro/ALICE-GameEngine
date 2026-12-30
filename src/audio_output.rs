@@ -206,6 +206,7 @@ impl SoundOutput {
         let (asks, receiver) = std::sync::mpsc::sync_channel(ASKS);
         let lost = Arc::new(AtomicBool::new(false));
         let gone = Arc::clone(&lost);
+        let mut said = false;
         let stream = device
             .build_output_stream(
                 &supported.config(),
@@ -213,9 +214,13 @@ impl SoundOutput {
                     serve(&receiver, &mut voices, out, channels);
                 },
                 move |why| {
-                    if !gone.swap(true, Ordering::Relaxed) {
-                        log::warn!("sound output: {why}");
+                    if matches!(why, cpal::StreamError::DeviceNotAvailable) {
+                        gone.store(true, Ordering::Relaxed);
+                    } else if std::mem::replace(&mut said, true) {
+                        // the system's sound (a late call, for one) can say this many times a second
+                        return;
                     }
+                    log::warn!("sound output: {why}");
                 },
                 None,
             )
@@ -241,8 +246,8 @@ impl SoundOutput {
         self.send(Ask::Volume(volume))
     }
 
-    /// Whether the device reported an error, for one that it was taken away. Nothing is heard then;
-    /// a new [`SoundOutput`] opens the default device of that moment.
+    /// Whether the device was taken away. Nothing is heard then; of other errors the first goes to the log.
+    /// A new [`SoundOutput`] opens the default device of that moment.
     #[must_use]
     pub fn is_lost(&self) -> bool {
         self.lost.load(Ordering::Relaxed)
