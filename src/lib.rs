@@ -45,7 +45,7 @@
 //! | Core | [`ecs`], [`scene_graph`], [`math`], [`engine`], [`resource`] |
 //! | Rendering | [`renderer`], [`gpu`], [`gpu_mesh`], [`shader`], [`texture`], [`render_pipeline`], [`lod`] |
 //! | Physics (`physics` feature, delegates to ALICE-Physics) | `physics3d`, `collision`, `joint` |
-//! | Audio | [`audio`] |
+//! | Audio | [`audio`], `voices` (`audio` feature) |
 //! | Animation | [`animation`] |
 //! | Input | [`input`], [`window`], [`picture_window`], [`camera_controller`] |
 //! | UI | [`ui`], [`ui_canvas`], `font_text` (`font` feature) |
@@ -185,6 +185,8 @@ pub mod light_culling;
 #[cfg(all(feature = "window", feature = "ui"))]
 pub mod ui_renderer;
 
+#[cfg(feature = "audio")]
+pub mod voices;
 pub mod window;
 
 #[cfg(feature = "sdf")]
